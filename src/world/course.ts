@@ -1,0 +1,308 @@
+import { tiledInstances, type TileItem } from '../util/tiles';
+import { addMirage, registerNormalMap } from './surfaceFx';
+import {
+  BoxGeometry,
+  CanvasTexture,
+  CatmullRomCurve3,
+  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  ExtrudeGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  Quaternion,
+  Shape,
+  TubeGeometry,
+  Vector3,
+  type Material,
+} from 'three';
+import { COURSE, LEFT_ROAD, RACE, RIGHT_ROAD, TRACK } from '../config';
+import {
+  asphaltNormalTexture,
+  bannerTexture,
+  boardTexture,
+  roadTexture,
+  sandTexture,
+  signTexture,
+  stripeTexture,
+  trackTextures,
+} from './textures';
+
+export const W = TRACK.width;
+export const Z0 = COURSE.zMin;
+export const Z1 = COURSE.zMax;
+export const LEN = Z1 - Z0;
+export const ZMID = (Z0 + Z1) / 2;
+
+const tmp = new Vector3();
+const tq = new Quaternion();
+const ts = new Vector3();
+const tm = new Matrix4();
+
+export const STONE = new MeshStandardMaterial({ color: '#e3cfab', roughness: 0.82 });
+export const TRIM = new MeshStandardMaterial({ color: '#8f6236', roughness: 0.6 });
+
+export interface StartGate {
+  group: Group;
+  open(): void;
+  reset(): void;
+  update(dt: number): void;
+}
+
+/** Racing surface, owners' roads and the sand berms beyond them. */
+export function buildSurfaces(berms: { left: [number, number][]; right: [number, number][] }): Object3D[] {
+  const out: Object3D[] = [];
+  // one texture across the whole surface (lanes, prints and the packed strips by the rails line up with
+  // the course), repeating every 16 m along it. The surface runs on past both rails, as loose sand, to the
+  // roads' shoulders, so no open desert shows between the course and the roads.
+  const TILE = 16;
+  const half = Math.min(LEFT_ROAD.inner, -RIGHT_ROAD.inner) - 1; // the road planes start 1 m short of each road
+  const lanes = Array.from({ length: RACE.fieldSize }, (_, i) => RACE.firstLane + i * RACE.laneWidth);
+  const { map, normalMap } = trackTextures(2 * half, TILE, half - W / 2, lanes);
+  map.repeat.set(1, LEN / TILE);
+  normalMap.repeat.set(1, LEN / TILE);
+  const trackMat = new MeshStandardMaterial({ map, normalMap, roughness: 0.96 });
+  registerNormalMap(trackMat);
+  addMirage(trackMat);
+  const surface = new Mesh(new PlaneGeometry(2 * half, LEN).rotateX(-Math.PI / 2), trackMat);
+  surface.position.set(0, 0.02, ZMID);
+  surface.receiveShadow = true;
+  out.push(surface);
+
+  // asphalt roads: one texture across each road (its lane lines and the sand along its edges line up with
+  // the road), repeating every 18 m; the aggregate's relief is a fine normal map tiled every 2.5 m
+  const ROAD_TILE = 18;
+  const grain = asphaltNormalTexture();
+  for (const [inner, outer, lanes] of [
+    [LEFT_ROAD.inner, LEFT_ROAD.outer, TRACK.leftRoad.lanes],
+    [RIGHT_ROAD.inner, RIGHT_ROAD.outer, TRACK.rightRoad.lanes],
+  ]) {
+    const w = Math.abs(outer - inner) + 2; // 1 m sand shoulder each side
+    const tex = roadTexture(w, 1, lanes, ROAD_TILE);
+    tex.repeat.set(1, LEN / ROAD_TILE);
+    const nrm = grain.clone();
+    nrm.needsUpdate = true;
+    nrm.repeat.set(w / 2.5, LEN / 2.5);
+    const mat = new MeshStandardMaterial({ map: tex, normalMap: nrm, roughness: 0.9 });
+    mat.normalScale.set(0.45, 0.45);
+    registerNormalMap(mat);
+    addMirage(mat);
+    const road = new Mesh(new PlaneGeometry(w, LEN).rotateX(-Math.PI / 2), mat);
+    road.position.set((inner + outer) / 2, 0.015, ZMID);
+    road.receiveShadow = true;
+    out.push(road);
+  }
+
+  // sand berms beyond each road over the given z ranges (left open at the stands and car park)
+  const bermTex = sandTexture();
+  bermTex.repeat.set(0.12, 0.12);
+  const bermMat = new MeshStandardMaterial({ map: bermTex, roughness: 0.97 });
+  for (const [za, zb] of berms.left) out.push(berm(LEFT_ROAD.outer + 0.5, 1, za, zb, bermMat));
+  for (const [za, zb] of berms.right) out.push(berm(RIGHT_ROAD.outer - 0.5, -1, za, zb, bermMat));
+
+  // finish line
+  const line = new Mesh(new PlaneGeometry(W, 0.45).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 }));
+  line.position.set(0, 0.035, 0);
+  line.receiveShadow = true;
+  out.push(line);
+  return out;
+}
+
+/** Long low sand ridge along +Z starting at x0, extending in direction dir (±1). */
+function berm(x0: number, dir: number, za: number, zb: number, mat: Material): Mesh {
+  const s = new Shape();
+  const w = 7;
+  const h = 1.1;
+  s.moveTo(0, -0.05);
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    s.lineTo(t * w, Math.sin(Math.PI * t) ** 1.4 * h);
+  }
+  s.lineTo(w, -0.05);
+  const g = new ExtrudeGeometry(s, { depth: zb - za, bevelEnabled: false });
+  if (dir < 0) g.rotateY(Math.PI).translate(0, 0, zb - za);
+  const m = new Mesh(g, mat);
+  m.position.set(x0, 0, za);
+  m.receiveShadow = true;
+  return m;
+}
+
+/** White crook posts carrying a single top rail, both sides of the course. */
+export function rails(): Object3D[] {
+  const mat = new MeshStandardMaterial({ color: '#f4f3ee', roughness: 0.32 });
+  const pts: Vector3[] = [];
+  for (let k = 0; k <= 4; k++) pts.push(new Vector3(0, (0.85 * k) / 4, 0));
+  for (let a = 1; a <= 10; a++) {
+    const t = (a / 10) * ((Math.PI * 5) / 6);
+    pts.push(new Vector3(-0.26 + 0.26 * Math.cos(t), 0.85 + 0.26 * Math.sin(t), 0));
+  }
+  const crook = new TubeGeometry(new CatmullRomCurve3(pts), 10, 0.035, 5, false);
+  const spacing = 4.5;
+  const n = Math.floor(LEN / spacing);
+  const out: Object3D[] = [];
+  for (const side of [1, -1]) {
+    tq.setFromAxisAngle(tmp.set(0, 1, 0), side > 0 ? 0 : Math.PI);
+    ts.set(1, 1, 1);
+    const items: TileItem[] = [];
+    for (let i = 0; i < n; i++) items.push({ matrix: new Matrix4().compose(tmp.set(side * (W / 2 + 0.55), 0, Z0 + i * spacing), tq, ts) });
+    // 200 m runs of posts, so only the stretch in view is drawn
+    const posts = tiledInstances(crook, mat, items, 200, true);
+    const rail = new Mesh(new CylinderGeometry(0.05, 0.05, LEN, 8, 1, true).rotateX(Math.PI / 2), mat);
+    rail.position.set(side * (W / 2 + 0.29), 1.11, ZMID);
+    rail.castShadow = true;
+    out.push(...posts, rail);
+  }
+  return out;
+}
+
+/** Pyramid merlons along a line (Gulf-style crenellation). */
+export function merlons(from: Vector3, to: Vector3, step: number, size: number): InstancedMesh {
+  const n = Math.max(1, Math.floor(from.distanceTo(to) / step));
+  const geo = new ConeGeometry(size * 0.7, size * 1.3, 4).rotateY(Math.PI / 4);
+  const im = new InstancedMesh(geo, STONE, n + 1);
+  for (let i = 0; i <= n; i++) {
+    tmp.lerpVectors(from, to, i / n);
+    tm.makeTranslation(tmp.x, tmp.y + size * 0.65, tmp.z);
+    im.setMatrixAt(i, tm);
+  }
+  im.castShadow = true;
+  return im;
+}
+
+/** Two crenellated pillars and a banner beam spanning the course at z = 0 (local). */
+export function gantry(tex: CanvasTexture): Group {
+  const g = new Group();
+  const x = W / 2 + 1.6;
+  for (const sx of [-1, 1]) {
+    const pillar = new Mesh(new BoxGeometry(1.3, 8.6, 1.3), STONE);
+    pillar.position.set(sx * x, 4.3, 0);
+    const band = new Mesh(new BoxGeometry(1.42, 0.3, 1.42), TRIM);
+    band.position.set(sx * x, 8.3, 0);
+    const base = new Mesh(new BoxGeometry(1.6, 0.8, 1.6), STONE);
+    base.position.set(sx * x, 0.4, 0);
+    pillar.castShadow = band.castShadow = base.castShadow = true;
+    pillar.receiveShadow = base.receiveShadow = true;
+    g.add(pillar, band, base);
+    g.add(merlons(new Vector3(sx * x - 0.45, 8.6, -0.45), new Vector3(sx * x + 0.45, 8.6, -0.45), 0.45, 0.32));
+    g.add(merlons(new Vector3(sx * x - 0.45, 8.6, 0.45), new Vector3(sx * x + 0.45, 8.6, 0.45), 0.45, 0.32));
+  }
+  const banner = new MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  const beam = new Mesh(new BoxGeometry(2 * x - 1.3, 1.8, 0.5), [TRIM, TRIM, TRIM, TRIM, banner, banner]);
+  beam.position.set(0, 7.2, 0);
+  beam.castShadow = true;
+  g.add(beam);
+  return g;
+}
+
+export function finishGantry(): Group {
+  return gantry(bannerTexture('FINISH', 'خط النهاية', '#0f4d3a'));
+}
+
+/** Start gantry plus two striped booms that swing up when the race starts. */
+export function startGate(): StartGate {
+  const group = new Group();
+  group.add(gantry(bannerTexture('START', 'البداية', '#7a1f1f')));
+  const stripes = stripeTexture();
+  const armLen = W / 2 - 0.35;
+  stripes.repeat.set(armLen / 2.4, 1);
+  const armMat = new MeshStandardMaterial({ map: stripes, roughness: 0.5 });
+  const postMat = new MeshStandardMaterial({ color: '#3b3b3b', roughness: 0.6 });
+  const arms: Group[] = [];
+  for (const sx of [1, -1]) {
+    const pivot = new Group();
+    pivot.position.set(sx * (W / 2 + 0.15), 1.3, 0.4);
+    const arm = new Mesh(new BoxGeometry(armLen, 0.13, 0.13), armMat);
+    arm.position.x = (-sx * armLen) / 2;
+    arm.castShadow = true;
+    pivot.add(arm);
+    const post = new Mesh(new BoxGeometry(0.3, 1.5, 0.3), postMat);
+    post.position.set(sx * (W / 2 + 0.15), 0.75, 0.4);
+    post.castShadow = true;
+    group.add(pivot, post);
+    arms.push(pivot);
+  }
+  let t = 0;
+  let opening = false;
+  return {
+    group,
+    open() {
+      opening = true;
+    },
+    reset() {
+      opening = false;
+      t = 0;
+      arms.forEach((a) => (a.rotation.z = 0));
+    },
+    update(dt) {
+      if (!opening || t >= 1) return;
+      t = Math.min(1, t + dt / 0.9);
+      const e = 1 - Math.pow(1 - t, 3);
+      arms[0].rotation.z = -1.4 * e;
+      arms[1].rotation.z = 1.4 * e;
+    },
+  };
+}
+
+/** Patterned boards along both rails for the last few hundred metres. */
+export function hoardings(): Object3D[] {
+  const out: Object3D[] = [];
+  const geo = new PlaneGeometry(3.6, 0.9);
+  const mats = [
+    new MeshStandardMaterial({ map: boardTexture('#7a1f1f', '#e9c46a'), roughness: 0.7 }),
+    new MeshStandardMaterial({ map: boardTexture('#0f4d3a', '#f3efe4'), roughness: 0.7 }),
+  ];
+  const back = new MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.8, side: DoubleSide });
+  for (const side of [1, -1]) {
+    const zs: number[] = [];
+    for (let z = -240; z <= 56; z += 4) if (Math.abs(z) > 3) zs.push(z);
+    for (let v = 0; v < 2; v++) {
+      const list = zs.filter((_, i) => i % 2 === v);
+      const im = new InstancedMesh(geo, mats[v], list.length);
+      const bk = new InstancedMesh(geo, back, list.length);
+      tq.setFromAxisAngle(tmp.set(0, 1, 0), side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      list.forEach((z, i) => {
+        tm.compose(tmp.set(side * (W / 2 + 1.25), 0.85, z), tq, ts.set(1, 1, 1));
+        im.setMatrixAt(i, tm);
+        tm.compose(tmp.set(side * (W / 2 + 1.27), 0.85, z), tq, ts);
+        bk.setMatrixAt(i, tm);
+      });
+      im.receiveShadow = true;
+      bk.castShadow = true;
+      out.push(im, bk);
+    }
+  }
+  return out;
+}
+
+/** "Metres to go" boards every 100 m on the left, facing the oncoming field. */
+export function distanceSigns(): Object3D[] {
+  const out: Object3D[] = [];
+  const postGeo = new CylinderGeometry(0.05, 0.05, 2.7, 6);
+  const boardGeo = new PlaneGeometry(1.6, 1.0);
+  const backMat = new MeshStandardMaterial({ color: '#e9e5dc', roughness: 0.8 });
+  const postMat = new MeshStandardMaterial({ color: '#cfcac0', roughness: 0.5 });
+  for (let m = 100; m <= 2000; m += 100) {
+    const g = new Group();
+    g.position.set(W / 2 + 1.7, 0, -m);
+    for (const dx of [-0.65, 0.65]) {
+      const p = new Mesh(postGeo, postMat);
+      p.position.set(dx, 1.35, 0);
+      p.castShadow = true;
+      g.add(p);
+    }
+    const face = new Mesh(boardGeo, new MeshStandardMaterial({ map: signTexture(m), roughness: 0.6 }));
+    face.rotation.y = Math.PI;
+    face.position.set(0, 2.2, -0.03);
+    const backFace = new Mesh(boardGeo, backMat);
+    backFace.position.set(0, 2.2, 0);
+    face.castShadow = true;
+    g.add(face, backFace);
+    out.push(g);
+  }
+  return out;
+}

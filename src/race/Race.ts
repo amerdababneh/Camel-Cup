@@ -1,0 +1,398 @@
+import { ConeGeometry, Mesh, MeshStandardMaterial, Scene, Vector3 } from 'three';
+import type { Dust } from '../fx/Dust';
+import type { CamelLook, CamelView } from '../camel/types';
+import { RACE, TRACK, latToX } from '../config';
+import { clamp } from '../util/parts';
+import type { PlayerInput, RunMode } from '../input/PlayerInput';
+import { cruiseEffort, type CamelDef } from './field';
+
+export type { PlayerInput } from '../input/PlayerInput';
+
+const MIN_LAT = 1.0;
+const MAX_LAT = TRACK.width - 1.0;
+
+export class Runner {
+  dist = 0; // metres from the start line, measured at the nose
+  lateral = 0; // metres from the left rail
+  targetLateral = 0;
+  lateralVel = 0;
+  speed = 0; // m/s
+  /** Stamina left, 0..1 of this camel's capacity (`def.stamina`). */
+  energy = 1;
+  effort = 0;
+  /** Player's run mode (the AI sprints in its final drive). */
+  mode: RunMode = 'pace';
+  /** Out of stamina: sprint is locked until it recovers. */
+  spent = false;
+  laneCooldown = 0;
+  /** The riding assist is moving the player's camel out from behind a slower one. */
+  assisting = false;
+  startDelay = 0;
+  kickAt = 400; // metres remaining when the final drive starts (AI)
+  paceNoise = 0;
+  noiseT = 0;
+  finished = false;
+  finishTime = 0;
+  place = 0;
+  isPlayer = false;
+  yaw = 0;
+  dustAcc = 0;
+  /** World position of the camel's origin (under the barrel). */
+  readonly pos = new Vector3();
+
+  constructor(readonly def: CamelDef, readonly model: CamelView) {}
+}
+
+export class Race {
+  distance: number = RACE.defaultDistance;
+  runners: Runner[] = [];
+  player!: Runner;
+  time = 0;
+  started = false;
+  finishOrder: Runner[] = [];
+  onFootfall?: (r: Runner, count: number) => void;
+  /** A runner starts sprinting (the owner's car sounds its horn). */
+  onSprint?: (r: Runner) => void;
+  /** The player ran out of stamina. */
+  onSpent?: () => void;
+  onFinish?: (r: Runner) => void;
+  private readonly marker: Mesh;
+  /** Show the floating marker over the player's camel (hidden when the camera rides on it). */
+  set markerVisible(v: boolean) {
+    this.marker.visible = v;
+  }
+  private clock = 0;
+  private drainK = 0.3;
+
+  constructor(
+    private readonly scene: Scene,
+    private readonly dust: Dust,
+    /** Builds a camel visual: the rigged GLB camel, or the procedural fallback. */
+    private readonly makeCamel: (look: CamelLook) => CamelView,
+  ) {
+    this.marker = new Mesh(
+      new ConeGeometry(0.22, 0.46, 4),
+      new MeshStandardMaterial({ color: '#ffd54a', emissive: '#ffb300', emissiveIntensity: 2.2, roughness: 0.3 }),
+    );
+    this.marker.rotation.x = Math.PI;
+  }
+
+  /** z of the start line. The finish line is at z = 0. */
+  get startZ(): number {
+    return -this.distance;
+  }
+
+  setDistance(d: number) {
+    this.distance = d;
+    // stamina drain scales with race length so pacing matters at every distance
+    this.drainK = RACE.drain / d;
+    this.reset();
+  }
+
+  setField(defs: CamelDef[], playerIndex: number) {
+    for (const r of this.runners) r.model.dispose();
+    this.runners = defs.map((d) => new Runner(d, this.makeCamel(d.look)));
+    for (const r of this.runners) this.scene.add(r.model.root);
+    this.setPlayer(playerIndex);
+    this.reset();
+  }
+
+  setPlayer(index: number) {
+    this.player = this.runners[index];
+    for (const r of this.runners) r.isPlayer = r === this.player;
+    this.player.model.root.add(this.marker);
+  }
+
+  reset() {
+    this.time = 0;
+    this.started = false;
+    this.finishOrder = [];
+    this.dust.clear();
+    this.runners.forEach((r, i) => {
+      r.dist = -0.4;
+      r.lateral = r.targetLateral = RACE.firstLane + i * RACE.laneWidth;
+      r.speed = 0;
+      r.energy = 1;
+      r.effort = 0;
+      r.mode = 'pace';
+      r.spent = false;
+      r.finished = false;
+      r.finishTime = 0;
+      r.place = 0;
+      r.laneCooldown = 3;
+      r.assisting = false;
+      r.yaw = 0;
+      r.lateralVel = 0;
+      const st = r.def.style;
+      const kick = st === 'front' ? 0.26 : st === 'stalker' ? 0.33 : 0.42;
+      r.kickAt = this.distance * (kick + (Math.random() - 0.5) * 0.05);
+    });
+    for (const r of this.runners) this.placeVisual(r, 0);
+  }
+
+  start() {
+    this.started = true;
+    this.time = 0;
+    for (const r of this.runners) r.startDelay = r.isPlayer ? 0.15 : 0.05 + Math.random() * 0.4;
+  }
+
+  update(dt: number, input: PlayerInput) {
+    this.clock += dt;
+    if (this.started) {
+      this.time += dt;
+      for (const r of this.runners) {
+        if (r.isPlayer) this.controlPlayer(r, input, dt);
+        else this.controlAI(r, dt);
+      }
+      for (const r of this.runners) this.integrate(r, dt);
+      this.resolveContacts();
+      for (const r of this.runners) this.checkFinish(r);
+    }
+    for (const r of this.runners) this.placeVisual(r, dt);
+    this.marker.position.set(0, this.player.model.markerHeight + Math.sin(this.clock * 3) * 0.08, 0);
+    this.marker.rotation.y += dt * 2;
+  }
+
+  standings(): Runner[] {
+    return [...this.runners].sort((a, b) => {
+      if (a.finished && b.finished) return a.place - b.place;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.dist - a.dist;
+    });
+  }
+
+  allFinished(): boolean {
+    return this.runners.every((r) => r.finished);
+  }
+
+  // ---------------------------------------------------------------- control
+
+  /** Effort once past the line: canter down, then stop before the end of the run-out. */
+  private pullUp(r: Runner) {
+    r.effort = r.dist > this.distance + 260 ? 0 : 0.35;
+    r.targetLateral = r.lateral;
+  }
+
+  private controlPlayer(r: Runner, input: PlayerInput, dt: number) {
+    if (r.finished) return this.pullUp(r);
+    const want = input.mode === 'toggle' ? (r.mode === 'sprint' ? 'pace' : 'sprint') : input.mode;
+    if (want) this.setMode(r, want);
+    if (r.mode === 'sprint' && r.spent) this.setMode(r, 'pace');
+    // Pace is this camel's own cruising speed (a stayer cruises nearer its top speed than a sprinter does)
+    r.effort = r.mode === 'sprint' ? RACE.sprintEffort : cruiseEffort(r.def) - RACE.paceBelowCruise;
+    r.laneCooldown -= dt;
+    if (input.steer !== 0) {
+      r.targetLateral = clamp(r.lateral + input.steer * 0.7, MIN_LAT, MAX_LAT);
+      r.assisting = false;
+      r.laneCooldown = 1.5; // the rider steered: leave the line alone for a moment
+      return;
+    }
+    if (r.assisting && Math.abs(r.targetLateral - r.lateral) > 0.05) return; // still easing into the gap
+    r.assisting = false;
+    r.targetLateral = r.lateral; // let go of the steering: hold this line
+    if (r.laneCooldown > 0) return;
+    // riding assist: boxed in behind a slower camel, ease out into a clear lane like the AI riders do
+    const ahead = this.nearestAhead(r, r.lateral, 7);
+    if (ahead && ahead.runner.speed < r.def.topSpeed * r.effort - 0.2) r.assisting = this.findGap(r);
+  }
+
+  /** Move one lane left or right, whichever is clear (random preference). */
+  private findGap(r: Runner): boolean {
+    const lw = RACE.laneWidth;
+    const sides = Math.random() < 0.5 ? [lw, -lw] : [-lw, lw];
+    for (const s of sides) {
+      const lat = r.lateral + s;
+      if (lat >= MIN_LAT && lat <= MAX_LAT && this.laneClear(r, lat)) {
+        r.targetLateral = lat;
+        r.laneCooldown = 1.2;
+        return true;
+      }
+    }
+    r.laneCooldown = 0.4;
+    return false;
+  }
+
+  private setMode(r: Runner, mode: RunMode) {
+    if (mode === r.mode || (mode === 'sprint' && r.spent)) return;
+    r.mode = mode;
+    if (mode === 'sprint') {
+      r.model.urge();
+      this.onSprint?.(r);
+    }
+  }
+
+  private controlAI(r: Runner, dt: number) {
+    const d = r.def;
+    if (r.finished) return this.pullUp(r);
+    const remaining = this.distance - r.dist;
+    r.noiseT -= dt;
+    if (r.noiseT <= 0) {
+      r.paceNoise = (Math.random() - 0.5) * 0.024;
+      r.noiseT = 2 + Math.random() * 3;
+    }
+    // cruise at the camel's own even speed (front-runners a touch quicker, closers a touch slower), then drive for home
+    const cruise = cruiseEffort(d);
+    const lean = d.style === 'front' ? 0.012 : d.style === 'stalker' ? 0 : -0.012;
+    let effort: number;
+    if (remaining < r.kickAt) {
+      effort = Math.min(1, cruise + 0.05);
+      if (r.mode !== 'sprint') this.setMode(r, 'sprint');
+    }
+    else if (r.dist < this.distance * 0.08) effort = cruise + 0.03 + lean;
+    else effort = cruise - 0.012 + lean + r.paceNoise;
+    if (remaining > r.kickAt && r.energy < 0.35) effort -= 0.03;
+    r.effort = effort;
+
+
+    // lane choice: get out from behind slower camels, otherwise drift back toward their own line
+    r.laneCooldown -= dt;
+    if (r.laneCooldown > 0) return;
+    const ahead = this.nearestAhead(r, r.lateral, 8);
+    if (ahead && ahead.runner.speed < d.topSpeed * effort - 0.15) {
+      this.findGap(r);
+    } else {
+      r.laneCooldown = 1 + Math.random();
+    }
+  }
+
+  // ---------------------------------------------------------------- physics
+
+  private integrate(r: Runner, dt: number) {
+    const d = r.def;
+    const cap = r.energy > 0.25 ? 1 : 0.8 + 0.2 * (r.energy / 0.25);
+    let target = d.topSpeed * Math.min(r.effort, cap);
+    if (this.time < r.startDelay) target = 0;
+    const ahead = this.nearestAhead(r, r.lateral, 6);
+    if (ahead) {
+      const room = ahead.gap - RACE.bodyLength;
+      target = Math.min(target, ahead.runner.speed + Math.max(0, room) * 1.2);
+    }
+    const accel = d.accel * (1 - 0.5 * (r.speed / d.topSpeed));
+    const delta = target - r.speed;
+    r.speed += delta > 0 ? Math.min(delta, accel * dt) : Math.max(delta, -(r.finished ? 1.4 : 2.6) * dt);
+    r.speed = Math.max(0, r.speed);
+
+    // stamina: running close to top speed is expensive; the player's pace wins it back
+    const over = Math.max(0, r.speed / d.topSpeed - 0.75);
+    let use = (this.drainK * over * over) / d.stamina;
+    if (r.isPlayer && r.mode === 'sprint') use *= RACE.sprintCost;
+    if (r.isPlayer && r.mode === 'pace' && !r.finished) use -= (RACE.paceRecovery * this.drainK) / (RACE.drain / 1200) / d.stamina;
+    r.energy = clamp(r.energy - dt * use, 0, 1);
+    if (r.isPlayer && !r.spent && r.energy <= 0) {
+      r.spent = true;
+      this.onSpent?.();
+    } else if (r.spent && r.energy >= RACE.spentRecover) r.spent = false;
+
+    const dl = r.targetLateral - r.lateral;
+    r.lateralVel = 0;
+    if (Math.abs(dl) > 0.01 && r.speed > 1) {
+      const dir = Math.sign(dl);
+      if (!this.sideBlocked(r, dir)) {
+        const step = dir * Math.min(Math.abs(dl), 1.3 * dt);
+        r.lateral += step;
+        r.lateralVel = step / dt;
+      }
+    }
+    r.lateral = clamp(r.lateral, MIN_LAT, MAX_LAT);
+    r.dist += r.speed * dt;
+  }
+
+  private resolveContacts() {
+    const rs = this.runners;
+    for (let i = 0; i < rs.length; i++) {
+      for (let j = i + 1; j < rs.length; j++) {
+        const a = rs[i];
+        const b = rs[j];
+        if (Math.abs(a.lateral - b.lateral) >= RACE.bodyWidth - 0.1) continue;
+        const g = a.dist - b.dist;
+        if (Math.abs(g) >= RACE.bodyLength) continue;
+        const [front, back] = g >= 0 ? [a, b] : [b, a];
+        back.dist = front.dist - RACE.bodyLength;
+        back.speed = Math.min(back.speed, front.speed);
+      }
+    }
+  }
+
+  private checkFinish(r: Runner) {
+    if (r.finished || r.dist < this.distance) return;
+    r.finished = true;
+    r.finishTime = this.time - (r.dist - this.distance) / Math.max(0.1, r.speed);
+    this.finishOrder.push(r);
+    this.finishOrder.sort((a, b) => a.finishTime - b.finishTime);
+    this.finishOrder.forEach((x, i) => (x.place = i + 1));
+    this.onFinish?.(r);
+  }
+
+  private nearestAhead(r: Runner, lat: number, range: number): { runner: Runner; gap: number } | null {
+    let best: Runner | null = null;
+    let gap = range;
+    for (const o of this.runners) {
+      if (o === r) continue;
+      const g = o.dist - r.dist;
+      if (g <= 0 || g >= gap) continue;
+      if (Math.abs(o.lateral - lat) >= RACE.bodyWidth) continue;
+      best = o;
+      gap = g;
+    }
+    return best ? { runner: best, gap } : null;
+  }
+
+  private laneClear(r: Runner, lat: number, behind = 3.5, ahead = 5): boolean {
+    for (const o of this.runners) {
+      if (o === r) continue;
+      const g = o.dist - r.dist;
+      if (g > -behind && g < ahead && Math.abs(o.lateral - lat) < RACE.bodyWidth + 0.1) return false;
+    }
+    return true;
+  }
+
+  private sideBlocked(r: Runner, dir: number): boolean {
+    for (const o of this.runners) {
+      if (o === r) continue;
+      if (Math.abs(o.dist - r.dist) >= RACE.bodyLength + 0.2) continue;
+      const dl = (o.lateral - r.lateral) * dir;
+      if (dl > 0 && dl < RACE.bodyWidth + 0.05) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- visuals
+
+  private placeVisual(r: Runner, dt: number) {
+    const x = latToX(r.lateral);
+    const z = this.startZ + r.dist - r.model.nose;
+    r.pos.set(x, 0, z);
+    const root = r.model.root;
+    root.position.set(x, 0.02, z);
+    // moving toward the right rail means moving toward -X
+    const yawTarget = r.speed > 0.5 ? Math.atan2(-r.lateralVel, r.speed) : 0;
+    r.yaw += (yawTarget - r.yaw) * Math.min(1, dt * 5);
+    root.rotation.y = r.yaw;
+
+    const falls = r.model.update(dt, r.speed, this.started ? r.effort : 0);
+    if (falls > 0) this.onFootfall?.(r, falls);
+
+    if (r.speed > 3) {
+      r.dustAcc += r.speed * 0.9 * dt;
+      const fx = Math.sin(r.yaw);
+      const fz = Math.cos(r.yaw);
+      while (r.dustAcc >= 1) {
+        r.dustAcc -= 1;
+        const along = (Math.random() - 0.4) * 1.4;
+        const side = (Math.random() - 0.5) * 0.6;
+        const k = r.speed * (0.05 + Math.random() * 0.1);
+        this.dust.emit(
+          x + fx * along + fz * side,
+          0.15,
+          z + fz * along - fx * side,
+          -fx * k + (Math.random() - 0.5) * 0.8,
+          0.4 + Math.random() * 1.0,
+          -fz * k + (Math.random() - 0.5) * 0.8,
+          0.45 + Math.random() * 0.45,
+          0.9 + Math.random() * 0.9,
+        );
+      }
+    }
+  }
+}

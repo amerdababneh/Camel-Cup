@@ -1,0 +1,427 @@
+/** Where the recorded sounds live (made by `npm run audio`, listed in public/audio/manifest.json). */
+export const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
+
+export interface AudioManifest {
+  voice: string[];
+  sfx: string[];
+}
+
+function peakOf(buf: AudioBuffer): number {
+  const d = buf.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  return peak;
+}
+
+/** Loops are matched by loudness (RMS), one-shots by peak, and one-shots start where the sound does. */
+function trim(buf: AudioBuffer, id: string): { gain: number; offset: number } {
+  const d = buf.getChannelData(0);
+  let peak = 0;
+  let sum = 0;
+  let onset = -1;
+  for (let i = 0; i < d.length; i++) {
+    const a = Math.abs(d[i]);
+    if (a > peak) peak = a;
+    sum += d[i] * d[i];
+    if (onset < 0 && a > 0.04) onset = i;
+  }
+  const rms = Math.sqrt(sum / d.length);
+  const loop = id === 'atmosphere' || id === 'crowd_murmur' || id === 'crowd_cheer' || id === 'wind' || id === 'music_loop';
+  if (loop) return { gain: rms > 1e-4 ? Math.min(20, 0.2 / rms) : 1, offset: 0 };
+  return { gain: peak > 1e-3 ? Math.min(6, 0.9 / peak) : 1, offset: Math.max(0, onset / buf.sampleRate - 0.004) };
+}
+
+/**
+ * Game sound with Web Audio. Recorded crowd, wind, camel footsteps and grunts (public/audio/sfx) are used when
+ * they are there; until then everything falls back to synthesised placeholders: crowd, convoy engines, padded
+ * footfalls, car horns, start horn and barrier. The commentary plays on its own bus and ducks the ambience.
+ */
+export class CamelAudio {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  /** Crowd murmur and convoy engines. */
+  private ambienceBus!: GainNode;
+  /** Ducks the ambience while the commentator speaks. */
+  private duckGain!: GainNode;
+  /** Horns, hooves, barrier, countdown. */
+  private sfxBus!: GainNode;
+  /** Commentary. */
+  private voiceBus!: GainNode;
+  private voiceVol = 1;
+  private readonly samples = new Map<string, AudioBuffer>();
+  /** Per-sample level correction and start offset (recordings come out at very different levels). */
+  private readonly sampleTrim = new Map<string, { gain: number; offset: number }>();
+  /** Recorded footsteps good enough to use. */
+  private readonly steps: string[] = [];
+  private sampleLoad: Promise<void> | null = null;
+  private crowdMurmur: GainNode | null = null;
+  private crowdCheer: GainNode | null = null;
+  private wind: GainNode | null = null;
+  private crowd!: GainNode;
+  private engines!: GainNode;
+  private engineOsc: OscillatorNode[] = [];
+  private noise!: AudioBuffer;
+  private ambienceVol = 0.8;
+  private sfxVol = 0.9;
+  muted = false;
+
+  /** Must be called from a user gesture (browser autoplay rules). */
+  start() {
+    if (this.ctx) {
+      void this.ctx.resume();
+      return;
+    }
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    this.master = ctx.createGain();
+    const comp = ctx.createDynamicsCompressor();
+    this.master.connect(comp).connect(ctx.destination);
+    this.ambienceBus = ctx.createGain();
+    this.duckGain = ctx.createGain();
+    this.sfxBus = ctx.createGain();
+    this.voiceBus = ctx.createGain();
+    this.ambienceBus.connect(this.duckGain).connect(this.master);
+    this.sfxBus.connect(this.master);
+    this.voiceBus.connect(ctx.destination); // past the compressor, so the crowd can't pump the voice
+    this.applyVolumes();
+
+    const len = ctx.sampleRate * 3;
+    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+    // crowd murmur: band-passed noise
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 800;
+    bp.Q.value = 0.55;
+    this.crowd = ctx.createGain();
+    this.crowd.gain.value = 0;
+    this.loop(1).connect(bp).connect(this.crowd).connect(this.ambienceBus);
+
+    // convoy: low saw drones plus rumble noise
+    this.engines = ctx.createGain();
+    this.engines.gain.value = 0;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 320;
+    lp.connect(this.engines).connect(this.ambienceBus);
+    for (const f of [52, 77, 104]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = 0.12;
+      o.connect(g).connect(lp);
+      o.start();
+      this.engineOsc.push(o);
+    }
+    const rl = ctx.createBiquadFilter();
+    rl.type = 'lowpass';
+    rl.frequency.value = 180;
+    const rg = ctx.createGain();
+    rg.gain.value = 0.9;
+    this.loop(0.6).connect(rl).connect(rg).connect(this.engines);
+    void this.loadSamples();
+  }
+
+  /** The audio context once started (the commentator decodes its clips with it). */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
+  /** Fetch and decode the recorded sound effects, then swap the synthesised crowd for them. */
+  private loadSamples(): Promise<void> {
+    if (this.sampleLoad) return this.sampleLoad;
+    this.sampleLoad = (async () => {
+      const ctx = this.ctx!;
+      let manifest: AudioManifest;
+      try {
+        manifest = await (await fetch(`${AUDIO_BASE}manifest.json`)).json();
+      } catch {
+        return; // nothing recorded yet: keep the placeholders
+      }
+      await Promise.all(
+        manifest.sfx.map(async (id) => {
+          try {
+            const data = await (await fetch(`${AUDIO_BASE}sfx/${id}.mp3`)).arrayBuffer();
+            const buf = await ctx.decodeAudioData(data);
+            this.samples.set(id, buf);
+            this.sampleTrim.set(id, trim(buf, id));
+            // a footstep that came out near-silent would only be amplified hiss
+            if (id.startsWith('step_') && peakOf(buf) >= 0.05) this.steps.push(id);
+          } catch {
+            /* skip a broken file */
+          }
+        }),
+      );
+      const bed = (id: string, level: number) => {
+        const buf = this.samples.get(id);
+        if (!buf) return null;
+        const s = ctx.createBufferSource();
+        s.buffer = buf;
+        s.loop = true;
+        const g = ctx.createGain();
+        g.gain.value = level;
+        const norm = ctx.createGain();
+        norm.gain.value = this.sampleTrim.get(id)?.gain ?? 1;
+        s.connect(norm).connect(g).connect(this.ambienceBus);
+        s.start(ctx.currentTime, Math.random() * buf.duration);
+        return g;
+      };
+      // the seamless venue loop (crowd, breeze, distant engines) when there is one; else murmur and wind
+      this.crowdMurmur = bed('atmosphere', 0.3) ?? bed('crowd_murmur', 0.2);
+      this.crowdCheer = bed('crowd_cheer', 0);
+      if (!this.samples.has('atmosphere')) this.wind = bed('wind', 0.22);
+      this.startMusic();
+      if (this.crowdMurmur) this.crowd.gain.cancelScheduledValues(0);
+    })();
+    return this.sampleLoad;
+  }
+
+  /**
+   * Background music over the atmosphere, kept low under the crowd and the commentator. Generated music
+   * doesn't loop cleanly, so each pass crossfades into the next over a couple of seconds.
+   */
+  private startMusic() {
+    const ctx = this.ctx!;
+    const buf = this.samples.get('music_loop');
+    if (!buf) return;
+    const out = ctx.createGain();
+    out.gain.value = 0.1 * (this.sampleTrim.get('music_loop')?.gain ?? 1); // low: a bed under the crowd and the commentator
+    out.connect(this.ambienceBus);
+    const XF = 2.5;
+    const lead = this.sampleTrim.get('music_loop')?.offset ?? 0;
+    const len = buf.duration - lead;
+    const pass = (at: number) => {
+      const s = ctx.createBufferSource();
+      s.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(1, at + XF);
+      g.gain.setValueAtTime(1, at + len - XF);
+      g.gain.linearRampToValueAtTime(0, at + len);
+      s.connect(g).connect(out);
+      s.start(at, lead);
+      s.stop(at + len + 0.05);
+      // schedule the next pass a little before this one starts fading
+      const next = at + len - XF;
+      setTimeout(() => pass(next), Math.max(0, (next - ctx.currentTime - 1) * 1000));
+    };
+    pass(ctx.currentTime + 0.05);
+  }
+
+  /** Play a recorded one-shot sample. Returns false if it isn't loaded. */
+  private sample(id: string, volume: number, rate = 1, pan = 0, bus: GainNode = this.sfxBus): boolean {
+    const ctx = this.ctx;
+    const buf = this.samples.get(id);
+    if (!ctx || !buf) return false;
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = rate;
+    const t = this.sampleTrim.get(id) ?? { gain: 1, offset: 0 };
+    const g = ctx.createGain();
+    g.gain.value = volume * t.gain;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    s.connect(g).connect(p).connect(bus);
+    s.start(ctx.currentTime, t.offset);
+    return true;
+  }
+
+  private loop(rate: number): AudioBufferSourceNode {
+    const s = this.ctx!.createBufferSource();
+    s.buffer = this.noise;
+    s.loop = true;
+    s.playbackRate.value = rate;
+    s.start();
+    return s;
+  }
+
+  /** Crowd excitement 0..1: murmur at rest, cheering as it rises. */
+  setCrowd(level: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    // the desert wind carries when the crowd is quiet (out on the course), and sinks under the cheering
+    this.wind?.gain.setTargetAtTime(0.3 - level * 0.2, t, 0.8);
+    if (this.crowdMurmur && this.crowdCheer) {
+      this.crowd.gain.setTargetAtTime(0, t, 0.3);
+      this.crowdMurmur.gain.setTargetAtTime(0.16 + level * 0.3, t, 0.4);
+      const cheer = Math.max(0, (level - 0.25) / 0.75);
+      this.crowdCheer.gain.setTargetAtTime(cheer * cheer * 0.9, t, 0.5);
+      return;
+    }
+    this.crowd.gain.setTargetAtTime(0.04 + level * 0.32, t, 0.3);
+  }
+
+  /** The crowd erupts (a winner crosses the line). */
+  roar() {
+    this.sample('crowd_roar', 0.9, 1, 0, this.ambienceBus);
+  }
+
+  /** A camel grumbling somewhere near the start line. */
+  grunt(volume: number, pan = 0) {
+    this.sample(Math.random() < 0.5 ? 'camel_grunt_1' : 'camel_grunt_2', volume, 0.92 + Math.random() * 0.16, pan);
+  }
+
+  /** Commentator speaking: duck the crowd and engines a little. */
+  duck(on: boolean) {
+    if (!this.ctx) return;
+    this.duckGain.gain.setTargetAtTime(on ? 0.55 : 1, this.ctx.currentTime, on ? 0.08 : 0.5);
+  }
+
+  /** Bus the commentator plays into (null until audio has started). */
+  get voiceOut(): GainNode | null {
+    return this.ctx ? this.voiceBus : null;
+  }
+
+  /** level 0..1 (how many cars are near), speed m/s (engine pitch). */
+  setEngines(level: number, speed: number) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.engines.gain.setTargetAtTime(level * 0.55, t, 0.2);
+    const k = 1 + Math.min(1.2, speed / 14) * 0.9;
+    this.engineOsc.forEach((o, i) => o.frequency.setTargetAtTime([52, 77, 104][i] * k, t, 0.4));
+  }
+
+  /** Padded footfall on sand: a recorded step when there are some, else a synthesised thud. */
+  footfall(volume: number, pan = 0) {
+    const ctx = this.ctx;
+    if (!ctx || volume <= 0.01) return;
+    const step = this.steps[(Math.random() * this.steps.length) | 0];
+    if (step && this.sample(step, 0.7 * volume, 0.88 + Math.random() * 0.24, pan)) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 280 + Math.random() * 160;
+    const g = this.env(t, 0.5 * volume, 0.006, 0.11);
+    src.connect(f).connect(g).connect(this.sfxBus);
+    src.start(t, Math.random() * 2, 0.14);
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(85, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.1);
+    const og = this.env(t, 0.45 * volume, 0.006, 0.13);
+    o.connect(og).connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + 0.16);
+  }
+
+  /**
+   * Two-tone car horn. volume 0..1, pan -1..1, pitch multiplier;
+   * `double` gives the owner's "beep-beep".
+   */
+  horn(volume: number, pan = 0, pitch = 1, double = false) {
+    const ctx = this.ctx;
+    if (!ctx || volume <= 0.02) return;
+    const t0 = ctx.currentTime;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+    lp.connect(p).connect(this.sfxBus);
+    const blasts = double ? [[0, 0.16], [0.24, 0.42]] : [[0, 0.3 + Math.random() * 0.3]];
+    for (const [start, len] of blasts) {
+      const t = t0 + start;
+      for (const f of [415, 523]) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = f * pitch;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.07 * volume, t + 0.015);
+        g.gain.setValueAtTime(0.07 * volume, t + len);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.05);
+        o.connect(g).connect(lp);
+        o.start(t);
+        o.stop(t + len + 0.07);
+      }
+    }
+  }
+
+  /** Official start: a long low horn. */
+  startHorn() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    lp.connect(this.sfxBus);
+    for (const f of [233, 311, 349]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      const g = this.env(t, 0.09, 0.03, 1.1);
+      o.connect(g).connect(lp);
+      o.start(t);
+      o.stop(t + 1.2);
+    }
+  }
+
+  /** Booms swinging up: metallic clank. */
+  barrier() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1300;
+    bp.Q.value = 3;
+    const g = this.env(t, 0.6, 0.002, 0.2);
+    src.connect(bp).connect(g).connect(this.sfxBus);
+    src.start(t, 0, 0.25);
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = 620;
+    const og = this.env(t, 0.12, 0.002, 0.35);
+    o.connect(og).connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + 0.4);
+  }
+
+  beep(high = false) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.frequency.value = high ? 1046 : 660;
+    const g = this.env(t, 0.18, 0.005, high ? 0.45 : 0.18);
+    o.connect(g).connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + 0.5);
+  }
+
+  /** Ambience, sound-effect and commentary levels 0..1 (player settings). */
+  setVolumes(ambience: number, sfx: number, voice = this.voiceVol) {
+    this.ambienceVol = ambience;
+    this.sfxVol = sfx;
+    this.voiceVol = voice;
+    this.applyVolumes();
+  }
+
+  setMuted(m: boolean) {
+    this.muted = m;
+    this.applyVolumes();
+  }
+
+  private applyVolumes() {
+    if (!this.ctx) return;
+    this.master.gain.value = this.muted ? 0 : 1;
+    this.ambienceBus.gain.value = this.ambienceVol;
+    this.sfxBus.gain.value = this.sfxVol;
+    this.voiceBus.gain.value = this.muted ? 0 : this.voiceVol;
+  }
+
+  private env(t: number, peak: number, attack: number, decay: number): GainNode {
+    const g = this.ctx!.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    return g;
+  }
+}

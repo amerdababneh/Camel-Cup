@@ -1,0 +1,46 @@
+/* Loading screen: the game logo on a sky-to-sand gradient while the models stream in. */
+
+.loader {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  background: #7fb6ec;
+  transition: opacity 0.8s ease, transform 0.8s ease;
+  z-index: 20;
+}
+.loader.done { opacity: 0; transform: scale(1.04); pointer-events: none; }
+
+.ld-sky { position: absolute; inset: 0; background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, #1a5cb6 0%, #2f88e2 38%, #63bdff 68%, #f3c98f 100%); }
+
+.ld-center { position: relative; display: grid; justify-items: center; width: min(520px, 86vw); margin-top: -6vh; }
+.ld-center .logo { margin-bottom: 6px; }
+.ld-center .kicker {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  box-shadow: var(--pill-rim);
+  color: #fff;
+  text-shadow: var(--shadow-text);
+}
+.ld-bar {
+  width: 100%;
+  margin: 28px auto 10px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(13, 60, 120, 0.75);
+  box-shadow: 0 0 0 2px rgba(217, 241, 255, 0.85), 0 4px 0 rgba(0, 30, 80, 0.4);
+}
+.ld-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 50%, var(--gold-lo));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  transition: width 0.25s ease;
+}
+.ld-row { width: 100%; display: flex; justify-content: space-between; font: 800 15px/1 var(--font); color: #fff; text-shadow: var(--shadow-text); }

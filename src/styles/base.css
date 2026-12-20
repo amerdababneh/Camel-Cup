@@ -1,0 +1,275 @@
+/* Look: bright arcade racer. Glossy navy pills with gold trim, chunky white type, gold and blue action buttons. */
+:root {
+  /* Shabra-Qamar's look: Fredoka (Tajawal in Arabic), glossy sky-blue pieces with a pale edge and a deep blue drop, gold for the main action */
+  --font: 'Fredoka Variable', 'Fredoka', 'Segoe UI Rounded', system-ui, sans-serif;
+
+  --navy-hi: #63bdff;
+  --navy: #2f88e2;
+  --navy-lo: #1a5cb6;
+  --ink: #0d3c78;
+  --edge: #d9f1ff;
+  --deep: #0d3c78;
+  --gold-hi: #ffec84;
+  --gold: #ffbf21;
+  --gold-lo: #ffa016;
+  --gold-ink: #613308;
+  --blue-hi: #7cc8ff;
+  --blue: #2f88e2;
+  --blue-lo: #1a5cb6;
+  --green-hi: #a4ff8a;
+  --green: #44d957;
+  --green-lo: #1d9c37;
+  --red: #ff5b4b;
+
+  --text: #ffffff;
+  --muted: rgba(225, 240, 255, 0.82);
+  --faint: rgba(225, 240, 255, 0.55);
+  --line: rgba(255, 255, 255, 0.18);
+  --gutter: clamp(10px, 1.6vw, 20px);
+
+  /* a glossy blue piece: light top, pale edge, deep blue drop */
+  --pill-bg: linear-gradient(180deg, var(--navy-hi) 0%, var(--navy) 48%, var(--navy-lo) 100%);
+  --pill-rim: 0 0 0 3px var(--edge), 0 4px 0 var(--deep), 0 10px 22px rgba(0, 30, 80, 0.3);
+  --gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 55%);
+  --shadow-text: 0 2px 0 rgba(0, 40, 90, 0.55);
+  /* dark glass for bars and backing plates */
+  --glass: rgba(13, 60, 120, 0.6);
+}
+html[lang='ar'] { --font: 'Tajawal', 'Fredoka Variable', system-ui, sans-serif; }
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #8cc2ef;
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(20, 12, 4, 0.32) 100%); }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui button, #ui input, #ui .sheet, #ui .camel-row, #ui .feature, #ui .controls { pointer-events: auto; }
+.hidden { display: none !important; }
+svg { fill: currentColor; }
+
+.kicker { font: 700 13px/1.2 var(--font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+
+/* saddle-cloth number: cloth colour with the accent as the digit */
+.cloth {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--c);
+  color: var(--a);
+  font: 800 13px/1 var(--font);
+  box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.25);
+  flex: none;
+}
+
+kbd {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1.5px solid currentColor;
+  font: 700 11px/1.3 var(--font);
+  font-style: normal;
+  opacity: 0.6;
+  vertical-align: 2px;
+}
+
+/* ---------------- buttons ---------------- */
+
+.btn {
+  position: relative;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 13px 24px;
+  color: var(--text);
+  background: var(--pill-bg);
+  box-shadow: var(--pill-rim);
+  font: 800 18px/1 var(--font);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: var(--shadow-text);
+  cursor: pointer;
+  transition: transform 0.1s, filter 0.15s;
+}
+.btn::before { content: ''; position: absolute; inset: 2px 2px 45% 2px; border-radius: 14px 14px 40% 40%; background: var(--gloss); pointer-events: none; }
+.btn:hover { filter: brightness(1.08); }
+.btn:active { transform: translateY(2px); }
+.btn.primary {
+  color: var(--gold-ink);
+  text-shadow: 0 2px 0 #fff6a7;
+  background: linear-gradient(180deg, var(--gold-hi) 0%, var(--gold) 55%, var(--gold-lo) 100%);
+  box-shadow: 0 0 0 3px #fff4c8, 0 5px 0 #9a4a00, 0 10px 20px rgba(120, 60, 0, 0.3);
+}
+.btn.small { padding: 7px 12px; font-size: 14px; }
+
+/* round icon button (pause, sound, settings) */
+.round-btn {
+  position: relative;
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--pill-bg);
+  background: radial-gradient(circle at 50% 30%, #7cc8ff 0%, var(--navy) 55%, var(--navy-lo) 100%);
+  box-shadow: 0 0 0 3px var(--edge), 0 4px 0 var(--deep), 0 8px 16px rgba(0, 30, 80, 0.3);
+  cursor: pointer;
+}
+.round-btn::before { content: ''; position: absolute; inset: 3px 6px 50% 6px; border-radius: 50% 50% 40% 40%; background: var(--gloss); }
+.round-btn svg { position: relative; width: 24px; height: 24px; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.3)); }
+.round-btn:active { transform: translateY(2px); }
+
+/* segmented choice (distance) */
+.seg { display: flex; gap: 3px; padding: 3px; border-radius: 999px; background: rgba(0, 30, 80, 0.45); }
+.seg button {
+  flex: 1;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: transparent;
+  color: var(--muted);
+  font: 800 15px/1 var(--font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button:hover { color: #fff; }
+.seg button.selected { color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); box-shadow: inset 0 -2px 0 var(--gold-lo); }
+
+/* stat bar (speed / stamina) */
+.stat-bar { display: block; height: 7px; border-radius: 4px; background: rgba(0, 30, 80, 0.45); overflow: hidden; }
+.stat-bar > i { display: block; height: 100%; border-radius: 4px; transition: width 0.3s ease; }
+.spd .stat-bar > i { background: linear-gradient(90deg, var(--blue), var(--blue-hi)); }
+.stm .stat-bar > i { background: linear-gradient(90deg, var(--green-lo), var(--green-hi)); }
+
+/* ---------------- banner & toast ---------------- */
+
+.banner {
+  position: absolute;
+  top: 24%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.banner.show { animation: banner-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) forwards; }
+.b-main {
+  font: 800 clamp(48px, 8vw, 96px)/1 var(--font);
+  text-transform: uppercase;
+  color: #fff;
+  -webkit-text-stroke: 2px var(--navy-lo);
+  paint-order: stroke fill;
+  text-shadow: 0 5px 0 var(--navy-lo), 0 12px 30px rgba(0, 30, 80, 0.45);
+}
+.b-sub {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 18px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  box-shadow: var(--pill-rim);
+  font: 800 clamp(15px, 1.6vw, 20px)/1.3 var(--font);
+  text-shadow: var(--shadow-text);
+}
+.b-sub:empty { display: none; }
+.banner.count .b-main { font-size: clamp(120px, 17vw, 200px); color: var(--gold); }
+.banner.go .b-main { font-size: clamp(100px, 14vw, 170px); color: var(--gold-hi); }
+@keyframes banner-in {
+  from { opacity: 0; transform: scale(1.4); }
+  to { opacity: 1; transform: none; }
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 128px;
+  transform: translate(-50%, -8px);
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  box-shadow: var(--pill-rim);
+  font: 800 15px/1.2 var(--font);
+  text-shadow: var(--shadow-text);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@keyframes fade-in { from { opacity: 0; } }
+
+/* the game logo, one picture per language (public/ui/logo-en.webp, logo-ar.webp) */
+.logo { display: grid; place-items: center; pointer-events: none; }
+.logo-img { display: block; width: min(78vw, 480px); height: auto; filter: drop-shadow(0 10px 16px rgba(0, 30, 80, 0.35)); }
+.logo-img.ar { width: min(84vw, 560px); }
+html:not([lang='ar']) .logo-img.ar,
+html[lang='ar'] .logo-img.en { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+
+/* the game's owner: the Orbit Home logo with "ORIGINALS" drawn by CSS (a brand word, kept in both languages) */
+.orbit-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px 6px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 0 rgba(20, 60, 110, 0.25), 0 8px 18px rgba(10, 30, 70, 0.22);
+  pointer-events: none;
+  direction: ltr;
+}
+.orbit-mark img { height: 40px; width: auto; display: block; }
+.orbit-mark::after {
+  content: 'ORIGINALS';
+  padding-left: 10px;
+  border-left: 2px solid rgba(30, 111, 224, 0.25);
+  font: 700 15px/1 'Fredoka Variable', 'Fredoka', system-ui, sans-serif;
+  letter-spacing: 2.5px !important;
+  background: linear-gradient(90deg, #18b6bf, #1e6fe0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.loader .orbit-mark { position: absolute; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; }
+@media (max-height: 520px), (max-width: 760px) {
+  .orbit-mark img { height: 28px; }
+  .orbit-mark::after { font-size: 12px; }
+}
+
+
+/* no keyboard on phones, or key hints turned off in Settings: drop the key letters */
+@media (pointer: coarse) {
+  kbd { display: none; }
+}
+html.no-key-hints kbd { display: none; }
+
+/* ---- Arabic: no letter-spacing (it breaks joined letters), no slanted type, right-to-left text.
+   Screen layout stays as in English (the 3D framing and the buttons are placed for it); panels read right to left. */
+html[lang='ar'] #ui * { letter-spacing: 0 !important; font-style: normal !important; }
+html[dir='rtl'] .menu, html[dir='rtl'] .hud, html[dir='rtl'] .controls { direction: ltr; }
+html[dir='rtl'] .feature,
+html[dir='rtl'] .camel-card,
+html[dir='rtl'] .select-head,
+html[dir='rtl'] .stamina-pill,
+html[dir='rtl'] .left-pill,
+html[dir='rtl'] .mode-btn,
+html[dir='rtl'] .race-btn,
+html[dir='rtl'] .dist-pill { direction: rtl; }

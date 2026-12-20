@@ -1,0 +1,108 @@
+/* Home screen: full-bleed key art (public/ui/home-bg.jpg) over the loader's CSS desert, the title up top,
+   a big gold PLAY low in the middle, round settings and full-screen buttons top right, the Orbit mark bottom right. */
+
+.home {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  animation: fade-in 0.5s ease both;
+}
+.home-bg { position: absolute; inset: 0; background: #7fb6ec; }
+.home-art {
+  position: absolute;
+  inset: 0;
+  background: var(--art) center / cover no-repeat;
+  animation: home-drift 24s ease-in-out infinite alternate;
+}
+@keyframes home-drift { from { transform: scale(1.02); } to { transform: scale(1.08) translateY(-1%); } }
+/* darken the top and bottom so the title and PLAY read on any art */
+.home-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(13, 60, 120, 0.45) 0%, rgba(13, 60, 120, 0) 30%),
+    linear-gradient(0deg, rgba(13, 60, 120, 0.55) 0%, rgba(13, 60, 120, 0) 32%);
+}
+
+.home-top {
+  position: absolute;
+  top: max(var(--gutter), env(safe-area-inset-top));
+  right: max(var(--gutter), env(safe-area-inset-right));
+  display: flex;
+  gap: 12px;
+}
+
+.home-center {
+  position: absolute;
+  top: 5%;
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  padding: 0 16px;
+  text-align: center;
+  pointer-events: none;
+}
+/* the logo picture sets its own size; keep it clear of PLAY on short screens */
+.home-center .logo-img { width: min(70vw, 46vh * 1.37, 520px); }
+.home-center .logo-img.ar { width: min(80vw, 46vh * 2.2, 600px); }
+.home-center .kicker {
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  box-shadow: var(--pill-rim);
+  color: #fff;
+  text-shadow: var(--shadow-text);
+}
+.home-title {
+  margin: 14px 0 0;
+  font: 800 clamp(60px, 11vw, 132px)/0.9 var(--font);
+  text-transform: uppercase;
+  color: #fff;
+  -webkit-text-stroke: 3px var(--navy-lo);
+  paint-order: stroke fill;
+  text-shadow: 0 6px 0 var(--deep), 0 16px 34px rgba(0, 30, 80, 0.45);
+}
+.home-ar {
+  margin-top: 6px;
+  font: 800 clamp(30px, 4.4vw, 48px)/1.2 'Tajawal', var(--font);
+  color: var(--gold);
+  -webkit-text-stroke: 1.5px var(--deep);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--deep);
+}
+
+.home-play {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(22px, env(safe-area-inset-bottom)) + 92px);
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 280px;
+  justify-content: center;
+  padding: 18px 40px;
+  font-size: 38px;
+  animation: home-pulse 1.6s ease-in-out infinite;
+}
+.home-play svg { width: 34px; height: 34px; }
+@keyframes home-pulse { 50% { transform: scale(1.05); } }
+
+.home .orbit-mark {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+@media (max-aspect-ratio: 6/5) {
+  /* tall screens: mark under PLAY, centred */
+  .home .orbit-mark { right: auto; left: 50%; translate: -50% 0; }
+  .home-play { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 78px); }
+}
+@media (max-height: 520px) {
+  .home-center { top: 5%; }
+  .home-play { bottom: 20px; padding: 12px 30px; font-size: 28px; min-width: 220px; }
+}

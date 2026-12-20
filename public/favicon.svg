@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#63bdff"/><stop offset="0.55" stop-color="#2f88e2"/><stop offset="1" stop-color="#1a5cb6"/></linearGradient>
+    <linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffec84"/><stop offset="0.5" stop-color="#ffbf21"/><stop offset="1" stop-color="#ffa016"/></linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#d9f1ff" stroke-width="3"/>
+  <g fill="url(#gd)" stroke="#613308" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+    <g fill="none" stroke-width="4.6"><path d="M19 38 L17.5 51"/><path d="M24 38 L25 51"/><path d="M37 38 L36 51"/><path d="M42 37 L44.5 51"/><path d="M13 33 L10.5 41" stroke-width="2.6"/></g>
+    <g fill="none" stroke="url(#gd)" stroke-width="2.8"><path d="M19 38 L17.5 51"/><path d="M24 38 L25 51"/><path d="M37 38 L36 51"/><path d="M42 37 L44.5 51"/><path d="M13 33 L10.5 41" stroke-width="1.2"/></g>
+    <path d="M12.5 33 C12.5 25 16 20 22 17 C29 10 38 12 43 22 C44.5 25 45.5 28 46 30.5 C48 27 48.5 22 49.5 17 L52.5 14 C55.5 12.5 59 13.5 59 17 C59 19.5 57 20.5 54.5 20.5 L54 21.5 C53 27 51 33 46 38.5 L42.5 39.5 L15.5 39.5 C13.5 39.5 12.5 37 12.5 33 Z"/>
+    <circle cx="55" cy="16.2" r="0.9" fill="#613308" stroke="none"/>
+  </g>
+</svg>
