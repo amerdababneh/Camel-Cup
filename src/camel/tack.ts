@@ -12,6 +12,7 @@ import {
   Vector3,
   type BufferGeometry,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 /**
  * Saddle-blanket texture. Canvas x runs front → back along the camel, canvas y runs from the left
@@ -93,6 +94,7 @@ export function blanketTexture(num: number, cloth: string, accent: string, seatU
 const geo = {
   box: new BoxGeometry(1, 1, 1),
   ball: new SphereGeometry(1, 14, 10),
+  rbox: new RoundedBoxGeometry(1, 1, 1, 3, 0.18),
   cyl: new CylinderGeometry(1, 1, 1, 10),
   torus: new TorusGeometry(1, 0.09, 6, 28),
 };
@@ -105,13 +107,22 @@ export interface Jockey {
 }
 
 /**
- * Robot jockey on a small saddle, as used in Gulf racing since 2005: a remote-controlled box with
- * a cap, silks in the owner's colours, an antenna, and a motorised whip arm.
+ * Robot jockey on a small saddle, as used in Gulf racing: a friendly two-block robot. A white rounded body
+ * with a panel in the owner's colours and a glowing eye strip, a smaller head block in silks with a pale visor
+ * and glowing eyes, a ball-topped stick and a thin radio aerial, and a motorised whip arm.
  */
 export function buildJockey(cloth: string, accent: string): Jockey {
+  const root = new Group();
+  // built at nominal size, then shown larger and raised so it stands clear of the saddle cloth
   const group = new Group();
-  const silk = new MeshStandardMaterial({ color: cloth, roughness: 0.55 });
+  group.scale.setScalar(1.5);
+  group.position.y = 0.03;
+  root.add(group);
+  const silk = new MeshStandardMaterial({ color: cloth, roughness: 0.4 });
   const trim = new MeshStandardMaterial({ color: accent, roughness: 0.45 });
+  const shell = new MeshStandardMaterial({ color: '#f1f2f4', roughness: 0.35 });
+  const visor = new MeshStandardMaterial({ color: '#d9dde2', roughness: 0.3 });
+  const glow = new MeshStandardMaterial({ color: '#8ff7ff', emissive: '#3fe6ff', emissiveIntensity: 1.8, roughness: 0.2 });
   const dark = new MeshStandardMaterial({ color: '#1d1d1f', roughness: 0.5, metalness: 0.3 });
   const leather = new MeshStandardMaterial({ color: '#4a2f1d', roughness: 0.8 });
   const metal = new MeshStandardMaterial({ color: '#b8bcc2', roughness: 0.3, metalness: 0.9 });
@@ -126,17 +137,28 @@ export function buildJockey(cloth: string, accent: string): Jockey {
   };
   add(geo.ball, leather, [0, 0.02, 0], [0.24, 0.07, 0.23]); // saddle cushion, sits into the blanket
   add(geo.box, trim, [0, 0.07, 0], [0.4, 0.014, 0.07]); // girth strap over the cushion
-  add(geo.box, dark, [0, 0.1, -0.02], [0.16, 0.08, 0.2]); // motor housing
-  add(geo.box, silk, [0, 0.25, 0], [0.19, 0.24, 0.13]); // body in silks
-  add(geo.box, trim, [0, 0.27, 0.0], [0.195, 0.05, 0.135]); // silks band
-  add(geo.cyl, silk, [0.12, 0.33, 0.02], [0.03, 0.12, 0.03], [0, 0, Math.PI / 2]); // shoulders
-  add(geo.cyl, silk, [-0.12, 0.33, 0.02], [0.03, 0.12, 0.03], [0, 0, Math.PI / 2]);
-  add(geo.ball, trim, [0, 0.43, 0.01], [0.075, 0.07, 0.08]); // cap
-  add(geo.box, trim, [0, 0.415, 0.08], [0.1, 0.012, 0.06]); // peak
-  add(geo.cyl, dark, [-0.05, 0.47, -0.05], [0.004, 0.32, 0.004]); // antenna
-  add(geo.ball, dark, [-0.05, 0.63, -0.05], [0.01, 0.01, 0.01]);
+  add(geo.box, dark, [0, 0.09, -0.01], [0.17, 0.05, 0.18]); // motor housing
+  // body block: white shell, coloured panels front and back, glowing eye strip on the front
+  add(geo.rbox, shell, [0, 0.18, 0], [0.25, 0.16, 0.21]);
+  add(geo.rbox, silk, [0.035, 0.18, 0.1], [0.15, 0.12, 0.03]);
+  add(geo.rbox, silk, [0, 0.18, -0.1], [0.2, 0.12, 0.03]);
+  add(geo.box, glow, [-0.075, 0.19, 0.106], [0.055, 0.018, 0.01]);
+  add(geo.box, trim, [0, 0.105, 0], [0.255, 0.018, 0.215]); // accent band at the base
+  // head block: silks, pale visor, glowing eyes
+  add(geo.rbox, silk, [0.01, 0.335, -0.02], [0.2, 0.13, 0.16]);
+  add(geo.rbox, visor, [0.01, 0.335, 0.06], [0.15, 0.075, 0.02]);
+  add(geo.box, glow, [0.01, 0.34, 0.072], [0.07, 0.016, 0.008]);
+  add(geo.box, trim, [0.01, 0.405, -0.02], [0.12, 0.012, 0.1]); // accent stripe on the crown
+  // ball-topped stick at the front corner, thin radio aerial behind
+  add(geo.cyl, dark, [-0.085, 0.37, 0.06], [0.012, 0.36, 0.012]);
+  add(geo.ball, shell, [-0.085, 0.565, 0.06], [0.035, 0.035, 0.035]);
+  add(geo.cyl, dark, [0.07, 0.56, -0.08], [0.004, 0.32, 0.004]);
+  add(geo.ball, dark, [0.07, 0.72, -0.08], [0.01, 0.01, 0.01]);
+  // the saddle cushion and girth stay at true size, under the camel's cloth
+  const [cushion, girth] = group.children;
+  root.add(cushion, girth);
   const whip = new Group();
-  whip.position.set(-0.15, 0.33, 0.03);
+  whip.position.set(-0.15, 0.26, 0.0);
   const rod = new Mesh(geo.cyl, dark);
   rod.scale.set(0.007, 0.58, 0.007);
   rod.position.y = 0.26;
@@ -146,7 +168,7 @@ export function buildJockey(cloth: string, accent: string): Jockey {
   hub.rotation.z = Math.PI / 2;
   whip.add(rod, hub);
   group.add(whip);
-  return { group, whip, materials: [silk, trim, dark, leather, metal] };
+  return { group: root, whip, materials: [silk, trim, shell, visor, glow, dark, leather, metal] };
 }
 
 /**

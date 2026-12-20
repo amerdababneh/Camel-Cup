@@ -326,7 +326,7 @@ export function prepareCamel(gltf: GLTF): CamelAsset | null {
     chains,
     blanket: blanketWorld,
     seatU: (zFront - seatZ) / (zFront - zBack),
-    jockey: { bone: seatBone.name, local: jockeyLocal, top: seatY + 0.55 },
+    jockey: { bone: seatBone.name, local: jockeyLocal, top: seatY + 0.75 },
     halter,
     nose: box.max.z,
     length: box.max.z - box.min.z,
