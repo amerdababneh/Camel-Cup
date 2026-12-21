@@ -27,13 +27,18 @@ export class ResultsView {
 </div>`;
 
   private last: Parameters<ResultsView['show']> | null = null;
+  private rider: ((r: Runner) => string | null) | null = null;
 
-  show(order: Runner[], player: Runner, distance: number, on: ResultsHandlers) {
-    this.last = [order, player, distance, on];
+  /** `rider` (multiplayer): who rode each camel, null for the computer; the title then names the winner and rider. */
+  show(order: Runner[], player: Runner, distance: number, on: ResultsHandlers, rider?: (r: Runner) => string | null) {
+    this.last = [order, player, distance, on, rider];
+    this.rider = rider ?? null;
     const winner = order[0];
     $('res-kicker').textContent = tr('Official result · {0} m', distance);
-    $('res-title').innerHTML =
-      player.place === 1
+    const winnerRider = rider?.(winner);
+    $('res-title').innerHTML = rider
+      ? `${tr('{0} wins', camelName(winner.def))}${winnerRider ? ` <span>· ${winnerRider}</span>` : ''}`
+      : player.place === 1
         ? tr('You won with {0}', `<em>${camelName(player.def)}</em>`)
         : `${tr('{0} wins', camelName(winner.def))} <span>${tr('· you were {0}', ordinal(player.place))}</span>`;
     this.podium(order);
@@ -59,7 +64,7 @@ export class ResultsView {
       const r = order[k];
       if (!r) return;
       const el = document.createElement('div');
-      el.className = `step p${k + 1}` + (r.isPlayer ? ' me' : '');
+      el.className = `step p${k + 1}` + (r.isPlayer && !this.rider ? ' me' : '');
       el.style.setProperty('--c', r.def.look.cloth);
       el.style.setProperty('--a', r.def.look.accent);
       el.innerHTML = `<div class="step-num">${r.def.post}</div><div class="step-name">${camelName(r.def)}</div><div class="step-time">${r.finishTime.toFixed(2)}s</div><div class="step-block">${k + 1}</div>`;
@@ -72,9 +77,10 @@ export class ResultsView {
     body.innerHTML = '';
     order.forEach((r, i) => {
       const tr = document.createElement('tr');
-      if (r.isPlayer) tr.className = 'me';
+      const who = this.rider?.(r);
+      if (who || (r.isPlayer && !this.rider)) tr.className = 'me';
       const m = i === 0 ? '' : margin(r.finishTime - order[i - 1].finishTime);
-      tr.innerHTML = `<td>${ordinal(r.place)}</td><td>${badge(r.def)}${camelName(r.def)}</td><td class="num">${r.finishTime.toFixed(2)}s</td><td class="num">${m}</td>`;
+      tr.innerHTML = `<td>${ordinal(r.place)}</td><td>${badge(r.def)}${camelName(r.def)}${who ? ` <small>· ${who}</small>` : ''}</td><td class="num">${r.finishTime.toFixed(2)}s</td><td class="num">${m}</td>`;
       body.appendChild(tr);
     });
   }

@@ -3,7 +3,7 @@ import type { Dust } from '../fx/Dust';
 import type { CamelLook, CamelView } from '../camel/types';
 import { RACE, TRACK, latToX } from '../config';
 import { clamp } from '../util/parts';
-import type { PlayerInput, RunMode } from '../input/PlayerInput';
+import { NO_INPUT, type PlayerInput, type RunMode } from '../input/PlayerInput';
 import { cruiseEffort, type CamelDef } from './field';
 
 export type { PlayerInput } from '../input/PlayerInput';
@@ -21,7 +21,7 @@ export class Runner {
   energy = 1;
   effort = 0;
   /** Player's run mode (the AI sprints in its final drive). */
-  mode: RunMode = 'pace';
+  mode: RunMode | null = null;
   /** Out of stamina: sprint is locked until it recovers. */
   spent = false;
   laneCooldown = 0;
@@ -34,7 +34,15 @@ export class Runner {
   finished = false;
   finishTime = 0;
   place = 0;
+  /** The camel the cameras, marker and HUD follow (the local player's, or a rider's in multiplayer). */
   isPlayer = false;
+  /**
+   * Ridden by a person (keys, buttons or a phone) through `input`; otherwise the computer rides it.
+   * A phone that drops mid-race hands its camel to the computer at once, and takes it back on return.
+   */
+  human = false;
+  /** The rider's input for this frame (set by the game before `Race.update`). */
+  input: PlayerInput = NO_INPUT;
   yaw = 0;
   dustAcc = 0;
   /** World position of the camel's origin (under the barrel). */
@@ -49,12 +57,14 @@ export class Race {
   player!: Runner;
   time = 0;
   started = false;
+  /** The practice run: only ridden camels move, and stamina never runs out. */
+  practice = false;
   finishOrder: Runner[] = [];
   onFootfall?: (r: Runner, count: number) => void;
   /** A runner starts sprinting (the owner's car sounds its horn). */
   onSprint?: (r: Runner) => void;
-  /** The player ran out of stamina. */
-  onSpent?: () => void;
+  /** A ridden camel ran out of stamina. */
+  onSpent?: (r: Runner) => void;
   onFinish?: (r: Runner) => void;
   private readonly marker: Mesh;
   /** Show the floating marker over the player's camel (hidden when the camera rides on it). */
@@ -114,7 +124,7 @@ export class Race {
       r.speed = 0;
       r.energy = 1;
       r.effort = 0;
-      r.mode = 'pace';
+      r.mode = null;
       r.spent = false;
       r.finished = false;
       r.finishTime = 0;
@@ -133,18 +143,44 @@ export class Race {
   start() {
     this.started = true;
     this.time = 0;
-    for (const r of this.runners) r.startDelay = r.isPlayer ? 0.15 : 0.05 + Math.random() * 0.4;
+    for (const r of this.runners) r.startDelay = r.human ? 0.15 : 0.05 + Math.random() * 0.4;
   }
 
-  update(dt: number, input: PlayerInput) {
+  /**
+   * The practice run: the player's camel alone in the middle of the track (the rest wait out of sight,
+   * well behind the line), only ridden camels move, and stamina never runs out. Off puts the field back.
+   */
+  setPractice(on: boolean) {
+    this.practice = on;
+    for (const r of this.runners) r.model.root.visible = !on || r.isPlayer;
+    if (!on) return;
+    for (const r of this.runners) {
+      if (r.isPlayer) r.lateral = r.targetLateral = TRACK.width / 2;
+      else r.dist = -80;
+      this.placeVisual(r, 0);
+    }
+  }
+
+  /** Single player: the focus camel is the ridden one and takes `input`; every other camel is the computer's. */
+  setSolo(input: PlayerInput) {
+    for (const r of this.runners) {
+      r.human = r.isPlayer;
+      r.input = r.isPlayer ? input : NO_INPUT;
+    }
+  }
+
+  /** Advance the race. Ridden camels read their own `input` (see `setSolo`, or the multiplayer host). */
+  update(dt: number) {
     this.clock += dt;
     if (this.started) {
       this.time += dt;
       for (const r of this.runners) {
-        if (r.isPlayer) this.controlPlayer(r, input, dt);
+        if (r.human) this.controlPlayer(r, r.input, dt);
+        else if (this.practice) r.effort = 0; // the field waits at the line
         else this.controlAI(r, dt);
       }
       for (const r of this.runners) this.integrate(r, dt);
+      if (this.practice) for (const r of this.runners) r.energy = Math.max(r.energy, 0.4);
       this.resolveContacts();
       for (const r of this.runners) this.checkFinish(r);
     }
@@ -176,11 +212,19 @@ export class Race {
 
   private controlPlayer(r: Runner, input: PlayerInput, dt: number) {
     if (r.finished) return this.pullUp(r);
-    const want = input.mode === 'toggle' ? (r.mode === 'sprint' ? 'pace' : 'sprint') : input.mode;
-    if (want) this.setMode(r, want);
-    if (r.mode === 'sprint' && r.spent) this.setMode(r, 'pace');
-    // Pace is this camel's own cruising speed (a stayer cruises nearer its top speed than a sprinter does)
-    r.effort = r.mode === 'sprint' ? RACE.sprintEffort : cruiseEffort(r.def) - RACE.paceBelowCruise;
+    if (!input.mode) {
+      r.mode = null;
+      r.effort = 0;
+      r.assisting = false;
+      r.targetLateral = r.lateral;
+      return;
+    }
+    this.setMode(r, input.mode === 'sprint' && r.spent ? 'pace' : input.mode);
+    // Pace is this camel's own cruising speed (a stayer cruises nearer its top speed than a sprinter does);
+    // a sprint ridden at less than full drive (a slow swipe rhythm on the phone) sits between the two
+    const pace = cruiseEffort(r.def) - RACE.paceBelowCruise;
+    const drive = clamp(input.drive ?? 1, 0, 1);
+    r.effort = r.mode === 'sprint' ? pace + (RACE.sprintEffort - pace) * (0.3 + 0.7 * drive) : pace;
     r.laneCooldown -= dt;
     if (input.steer !== 0) {
       r.targetLateral = clamp(r.lateral + input.steer * 0.7, MIN_LAT, MAX_LAT);
@@ -270,18 +314,20 @@ export class Race {
     }
     const accel = d.accel * (1 - 0.5 * (r.speed / d.topSpeed));
     const delta = target - r.speed;
-    r.speed += delta > 0 ? Math.min(delta, accel * dt) : Math.max(delta, -(r.finished ? 1.4 : 2.6) * dt);
+    // Release the controls to brake to a stop. Switching to pace is gentler.
+    const braking = r.finished ? 1.4 : r.human && !r.effort ? 10 : 2.6;
+    r.speed += delta > 0 ? Math.min(delta, accel * dt) : Math.max(delta, -braking * dt);
     r.speed = Math.max(0, r.speed);
 
     // stamina: running close to top speed is expensive; the player's pace wins it back
     const over = Math.max(0, r.speed / d.topSpeed - 0.75);
     let use = (this.drainK * over * over) / d.stamina;
-    if (r.isPlayer && r.mode === 'sprint') use *= RACE.sprintCost;
-    if (r.isPlayer && r.mode === 'pace' && !r.finished) use -= (RACE.paceRecovery * this.drainK) / (RACE.drain / 1200) / d.stamina;
+    if (r.human && r.mode === 'sprint') use *= RACE.sprintCost;
+    if (r.human && r.mode !== 'sprint' && !r.finished) use -= (RACE.paceRecovery * this.drainK) / (RACE.drain / 1200) / d.stamina;
     r.energy = clamp(r.energy - dt * use, 0, 1);
-    if (r.isPlayer && !r.spent && r.energy <= 0) {
+    if (r.human && !r.spent && r.energy <= 0) {
       r.spent = true;
-      this.onSpent?.();
+      this.onSpent?.(r);
     } else if (r.spent && r.energy >= RACE.spentRecover) r.spent = false;
 
     const dl = r.targetLateral - r.lateral;

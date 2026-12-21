@@ -113,7 +113,8 @@ await Promise.all(
 // the manifest lists every file that exists, so the game knows what it can play
 const manifest = {
   voice: voiceLines().map((l) => l.id).filter((id) => existsSync(join(voiceDir, `${id}.mp3`))),
-  sfx: SFX.map((s) => s.id).filter((id) => existsSync(join(sfxDir, `${id}.mp3`))),
+  // plus recorded sounds that were added by hand, not generated (the car horn)
+  sfx: [...SFX.map((s) => s.id), 'car_horn'].filter((id) => existsSync(join(sfxDir, `${id}.mp3`))),
 };
 writeFileSync(join(root, 'public/audio/manifest.json'), JSON.stringify(manifest, null, 1));
 console.log(`done: ${done} recorded, ${failed.length} failed; manifest has ${manifest.voice.length} voice, ${manifest.sfx.length} sfx`);

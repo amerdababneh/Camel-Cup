@@ -53,7 +53,7 @@ let tick: (dt: number) => void = () => {};
 if (mode === 'camel') {
   const gltf = await loader.loadAsync(MODELS.camel.url);
   const t0 = performance.now();
-  const asset = prepareCamel(gltf)!;
+  const asset = (await prepareCamel(gltf))!;
   info.textContent = `prepared in ${(performance.now() - t0).toFixed(0)} ms · nose ${asset.nose.toFixed(2)} · length ${asset.length.toFixed(2)}`;
   const camel = new GltfCamel(asset, { number: 7, coat: '#c49264', cloth: '#d32f2f', accent: '#ffd54f' });
   scene.add(camel.root);

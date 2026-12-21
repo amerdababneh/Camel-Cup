@@ -39,6 +39,9 @@ html[lang='ar'] { --font: 'Tajawal', 'Fredoka Variable', system-ui, sans-serif; 
 
 * { box-sizing: border-box; }
 
+/* Suppress double-tap zoom while keeping rapid taps and menu scrolling. */
+html, body, canvas, button, input { touch-action: manipulation; }
+
 html, body {
   margin: 0;
   height: 100%;

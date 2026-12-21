@@ -1,4 +1,4 @@
-/* Loading screen: the game logo on a sky-to-sand gradient while the models stream in. */
+/* Only shown when the player requests a start before the race scene is ready. */
 
 .loader {
   position: absolute;
@@ -8,10 +8,23 @@
   place-items: center;
   pointer-events: auto;
   background: #7fb6ec;
-  transition: opacity 0.8s ease, transform 0.8s ease;
   z-index: 20;
 }
-.loader.done { opacity: 0; transform: scale(1.04); pointer-events: none; }
+#ld-back { margin-top: 28px; }
+#ui.opening .home-modes { opacity: 0.65; }
+#ui.opening .home-modes::before {
+  content: '';
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: calc(50% - 15px);
+  width: 24px;
+  height: 24px;
+  border: 3px solid #fff6;
+  border-top-color: white;
+  border-radius: 50%;
+  animation: opening-spin 0.8s linear infinite;
+}
+@keyframes opening-spin { to { transform: rotate(360deg); } }
 
 .ld-sky { position: absolute; inset: 0; background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 70%), linear-gradient(180deg, #1a5cb6 0%, #2f88e2 38%, #63bdff 68%, #f3c98f 100%); }
 
@@ -44,3 +57,27 @@
   transition: width 0.25s ease;
 }
 .ld-row { width: 100%; display: flex; justify-content: space-between; font: 800 15px/1 var(--font); color: #fff; text-shadow: var(--shadow-text); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ld-bar i { position: relative; overflow: hidden; }
+  .ld-bar i::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 37%, #fff8 50%, transparent 63%);
+    animation: loading-shine 1.35s linear infinite;
+  }
+  @keyframes loading-shine {
+    from { transform: translateX(-70%); }
+    to { transform: translateX(70%); }
+  }
+}
+
+@media (max-height: 560px) {
+  .ld-center { margin: 0; }
+  .loader .orbit-mark { display: none; }
+  .ld-center .logo-img { width: min(60vw, 55vh); }
+  .ld-center .logo-img.ar { width: min(70vw, 80vh); }
+  .ld-bar { margin-top: 12px; }
+  #ld-back { margin-top: 14px; }
+}

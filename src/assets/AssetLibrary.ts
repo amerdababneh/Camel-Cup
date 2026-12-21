@@ -19,7 +19,7 @@ export class AssetLibrary {
 
   private constructor() {}
 
-  static async load(renderer: WebGLRenderer, onProgress: ProgressFn): Promise<AssetLibrary> {
+  static async load(renderer: WebGLRenderer, onProgress: ProgressFn, onCamel: (model: GLTF | null) => Promise<void>): Promise<AssetLibrary> {
     const lib = new AssetLibrary();
     const loader = new GLTFLoader()
       .setDRACOLoader(new DRACOLoader().setDecoderPath(BASE + 'decoders/draco/'))
@@ -55,6 +55,7 @@ export class AssetLibrary {
           console.warn(`[assets] could not load ${entry.url} — falling back to procedural ${entry.label.toLowerCase()}`, err);
           lib.models.set(key, null);
         }
+        if (key === 'camel') await onCamel(lib.get(key));
         loaded.set(key, totals.get(key)!);
         report();
       }),

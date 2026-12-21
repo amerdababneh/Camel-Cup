@@ -3,9 +3,14 @@ export type RunMode = 'pace' | 'sprint';
 
 /** What the player asks of their camel this frame. */
 export interface PlayerInput {
-  /** A mode picked this frame (W/S, Space toggles, or the PACE / SPRINT buttons); null keeps the current one. */
-  mode: RunMode | 'toggle' | null;
+  /** Held button or active rhythm. Null releases forward motion. */
+  mode: RunMode | null;
   steer: number; // -1 = toward the left rail, +1 = toward the right rail
+  /**
+   * How hard the sprint is ridden, 0..1 (default 1). The phone's two-finger run sets it from the swipe
+   * rhythm: faster strokes, faster camel. Keys and the Easy Controls buttons always ride at 1.
+   */
+  drive?: number;
 }
 
 export const NO_INPUT: PlayerInput = { mode: null, steer: 0 };

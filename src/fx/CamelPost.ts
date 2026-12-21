@@ -13,9 +13,9 @@ const GRADE = /* glsl */ `
 vec3 CustomToneMapping( vec3 color ) {
   vec3 c = ACESFilmicToneMapping( color );
   c = pow( max( c, 0.0 ), vec3( 1.0 / 2.2 ) ); // grade in display space, like the old pass did
-  c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.16 );
+  c = mix( c, c * c * ( 3.0 - 2.0 * c ), 0.22 );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c = mix( vec3( l ), c, 1.07 );
+  c = mix( vec3( l ), c, 1.12 );
   c += vec3( 0.034, 0.012, -0.028 ) * smoothstep( 0.45, 1.0, l );
   c += vec3( -0.012, 0.002, 0.018 ) * ( 1.0 - smoothstep( 0.0, 0.42, l ) );
   return pow( clamp( c, 0.0, 1.0 ), vec3( 2.2 ) );

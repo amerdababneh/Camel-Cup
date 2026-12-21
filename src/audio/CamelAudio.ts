@@ -13,6 +13,9 @@ function peakOf(buf: AudioBuffer): number {
   return peak;
 }
 
+/** Recorded loops left out on purpose (too noisy under everything else). */
+const SILENCED = new Set(['wind', 'crowd_murmur']);
+
 /** Loops are matched by loudness (RMS), one-shots by peak, and one-shots start where the sound does. */
 function trim(buf: AudioBuffer, id: string): { gain: number; offset: number } {
   const d = buf.getChannelData(0);
@@ -54,9 +57,8 @@ export class CamelAudio {
   /** Recorded footsteps good enough to use. */
   private readonly steps: string[] = [];
   private sampleLoad: Promise<void> | null = null;
-  private crowdMurmur: GainNode | null = null;
   private crowdCheer: GainNode | null = null;
-  private wind: GainNode | null = null;
+  private atmosphere: GainNode | null = null;
   private crowd!: GainNode;
   private engines!: GainNode;
   private engineOsc: OscillatorNode[] = [];
@@ -142,7 +144,8 @@ export class CamelAudio {
         return; // nothing recorded yet: keep the placeholders
       }
       await Promise.all(
-        manifest.sfx.map(async (id) => {
+        // the wind loop (and the murmur the venue bed replaces) are not played: the wind came across as hiss
+        manifest.sfx.filter((id) => !SILENCED.has(id)).map(async (id) => {
           try {
             const data = await (await fetch(`${AUDIO_BASE}sfx/${id}.mp3`)).arrayBuffer();
             const buf = await ctx.decodeAudioData(data);
@@ -169,12 +172,11 @@ export class CamelAudio {
         s.start(ctx.currentTime, Math.random() * buf.duration);
         return g;
       };
-      // the seamless venue loop (crowd, breeze, distant engines) when there is one; else murmur and wind
-      this.crowdMurmur = bed('atmosphere', 0.3) ?? bed('crowd_murmur', 0.2);
+      // the venue bed (crowd, breeze, far engines) low and steady; the recorded cheering rises with the race
+      this.atmosphere = bed('atmosphere', 0.1);
       this.crowdCheer = bed('crowd_cheer', 0);
-      if (!this.samples.has('atmosphere')) this.wind = bed('wind', 0.22);
       this.startMusic();
-      if (this.crowdMurmur) this.crowd.gain.cancelScheduledValues(0);
+      if (this.crowdCheer) this.crowd.gain.cancelScheduledValues(0);
     })();
     return this.sampleLoad;
   }
@@ -242,11 +244,10 @@ export class CamelAudio {
   setCrowd(level: number) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    // the desert wind carries when the crowd is quiet (out on the course), and sinks under the cheering
-    this.wind?.gain.setTargetAtTime(0.3 - level * 0.2, t, 0.8);
-    if (this.crowdMurmur && this.crowdCheer) {
+    if (this.crowdCheer) {
+      // recorded crowd: the venue bed stays at 0.1, the cheering rises with the race (the synthesised murmur stays off)
       this.crowd.gain.setTargetAtTime(0, t, 0.3);
-      this.crowdMurmur.gain.setTargetAtTime(0.16 + level * 0.3, t, 0.4);
+      this.atmosphere?.gain.setTargetAtTime(0.1, t, 0.4);
       const cheer = Math.max(0, (level - 0.25) / 0.75);
       this.crowdCheer.gain.setTargetAtTime(cheer * cheer * 0.9, t, 0.5);
       return;
@@ -284,12 +285,42 @@ export class CamelAudio {
     this.engineOsc.forEach((o, i) => o.frequency.setTargetAtTime([52, 77, 104][i] * k, t, 0.4));
   }
 
+  /**
+   * One recorded step, kept clean: only its first fifth of a second (the clips carry a hissy tail), faded
+   * out, low-passed so no hiss gets through, and never boosted more than 2× (quiet clips were amplified
+   * up to 6×, hiss and all). Many overlapping footfalls then stay a soft patter instead of a wash of noise.
+   */
+  private stepSample(id: string, volume: number, rate: number, pan: number): boolean {
+    const ctx = this.ctx;
+    const buf = this.samples.get(id);
+    if (!ctx || !buf) return false;
+    const trimmed = this.sampleTrim.get(id) ?? { gain: 1, offset: 0 };
+    const t = ctx.currentTime;
+    const LEN = 0.2;
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = rate;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1300;
+    const g = ctx.createGain();
+    const peak = volume * Math.min(2, trimmed.gain);
+    g.gain.setValueAtTime(peak, t);
+    g.gain.setValueAtTime(peak, t + LEN * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + LEN);
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    s.connect(lp).connect(g).connect(p).connect(this.sfxBus);
+    s.start(t, trimmed.offset, LEN * rate + 0.02);
+    return true;
+  }
+
   /** Padded footfall on sand: a recorded step when there are some, else a synthesised thud. */
   footfall(volume: number, pan = 0) {
     const ctx = this.ctx;
     if (!ctx || volume <= 0.01) return;
     const step = this.steps[(Math.random() * this.steps.length) | 0];
-    if (step && this.sample(step, 0.7 * volume, 0.88 + Math.random() * 0.24, pan)) return;
+    if (step && this.stepSample(step, 0.5 * volume, 0.88 + Math.random() * 0.24, pan)) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
@@ -315,6 +346,8 @@ export class CamelAudio {
   horn(volume: number, pan = 0, pitch = 1, double = false) {
     const ctx = this.ctx;
     if (!ctx || volume <= 0.02) return;
+    // the recorded horn when it loaded (each car a little different in pitch); else the synthesised one
+    if (this.sample('car_horn', 0.55 * volume, pitch, pan)) return;
     const t0 = ctx.currentTime;
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan));

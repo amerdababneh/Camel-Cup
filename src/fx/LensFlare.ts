@@ -120,7 +120,7 @@ void main() {
   float d = vNdc.y - uHorizon;
   float band = exp( -abs( d ) * ( d > 0.0 ? 3.5 : 2.2 ) );
   float sun = exp( -length( ( vNdc - uSun ) * vec2( uAspect, 1.0 ) ) * 1.5 ) * uSunVis;
-  gl_FragColor = vec4( uHaze, clamp( 0.012 + 0.04 * band + 0.14 * sun, 0.0, 0.3 ) );
+  gl_FragColor = vec4( uHaze, clamp( 0.008 + 0.034 * band + 0.1 * sun, 0.0, 0.3 ) );
 }`;
 
 interface Element {
@@ -188,15 +188,16 @@ export class LensFlare {
       this.scene.add(mesh);
       this.elements.push({ mesh, t, size, opacity, spin });
     };
-    add(glow, '#ffd9a6', 1, [0.9, 0.9], 0.8);
-    add(rays, '#fff0d8', 1, [2.1, 2.1], 0.75, 0.35);
-    add(streak, '#ffd9a8', 1, [2.8, 0.05], 0.4);
-    add(disc, '#ffc77a', 0.62, [0.05, 0.05], 0.22);
-    add(ring, '#9fe0d0', 0.3, [0.14, 0.14], 0.16);
-    add(hex, '#c7a6ff', -0.18, [0.1, 0.1], 0.14);
-    add(disc, '#8fd1ff', -0.42, [0.06, 0.06], 0.16);
-    add(hex, '#ffb070', -0.7, [0.22, 0.22], 0.1);
-    add(ring, '#ffd48a', -1.05, [0.42, 0.42], 0.08);
+    add(glow, '#ffd9a6', 1, [1.4, 1.4], 1.1);
+    add(glow, '#fff6e8', 1, [0.3, 0.3], 1.7); // hot core
+    add(rays, '#fff0d8', 1, [2.8, 2.8], 1.4, 0.35);
+    add(streak, '#ffe6c8', 1, [4.4, 0.06], 1.0);
+    add(disc, '#ffc77a', 0.62, [0.07, 0.07], 0.45);
+    add(ring, '#9fe0d0', 0.3, [0.18, 0.18], 0.36);
+    add(hex, '#c7a6ff', -0.18, [0.13, 0.13], 0.32);
+    add(disc, '#8fd1ff', -0.42, [0.08, 0.08], 0.36);
+    add(hex, '#ffb070', -0.7, [0.28, 0.28], 0.26);
+    add(ring, '#ffd48a', -1.05, [0.5, 0.5], 0.2);
 
     this.haze = new Mesh(
       quad,
@@ -264,7 +265,7 @@ export class LensFlare {
     const behind = facing <= 0.05;
     const off = Math.max(Math.abs(this.ndc.x) - 1, Math.abs(this.ndc.y) - 1, 0);
     const onScreen = off === 0 && !behind;
-    const visTarget = behind ? 0 : (onScreen ? 1 - this.occludedTarget : 1) * (1 - smooth(0, 0.75, off));
+    const visTarget = behind ? 0 : (onScreen ? 1 - this.occludedTarget : 1) * (1 - smooth(0.05, 1.15, off));
     this.vis += (visTarget - this.vis) * Math.min(1, dt * 8);
 
     const aspect = cam.aspect;

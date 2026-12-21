@@ -21,7 +21,7 @@ import {
 import { GAME_TITLE, GAME_TITLE_AR, LEFT_ROAD, VENUE } from '../config';
 import type { PerformerSpot } from '../people/Performers';
 import type { CrowdSpot } from '../people/Crowd';
-import { STONE, TRIM, merlons } from './course';
+import { STONE, TRIM, merlons, stoneWall } from './course';
 
 const tmp = new Vector3();
 const tq = new Quaternion();
@@ -117,10 +117,10 @@ export function buildVenue(density: number): Venue {
   const benchList: Matrix4[] = [];
   for (const [za, zb] of VENUE.stands) {
     const len = zb - za;
-    const stand = new Mesh(new ExtrudeGeometry(profile, { depth: len, bevelEnabled: false }), STONE);
+    const stand = stoneWall(new ExtrudeGeometry(profile, { depth: len, bevelEnabled: false }));
     stand.position.set(x0, 0, za);
     stand.castShadow = stand.receiveShadow = true;
-    const back = new Mesh(new BoxGeometry(0.5, roofY, len), STONE);
+    const back = stoneWall(new BoxGeometry(0.5, roofY, len));
     back.position.set(x0 + depth + 0.25, roofY / 2, za + len / 2);
     back.castShadow = back.receiveShadow = true;
     // roof: a shallow fabric canopy sloping toward the course
@@ -129,7 +129,7 @@ export function buildVenue(density: number): Venue {
     roof.rotation.z = 0.06;
     roof.castShadow = true;
     roof.receiveShadow = true;
-    const fascia = new Mesh(new BoxGeometry(0.3, 1.1, len + 1), STONE);
+    const fascia = stoneWall(new BoxGeometry(0.3, 1.1, len + 1));
     fascia.position.set(x0 - 2.6, roofY - 0.25, za + len / 2);
     const band = new Mesh(new BoxGeometry(0.34, 0.18, len + 1), TRIM);
     band.position.set(x0 - 2.6, roofY - 0.6, za + len / 2);
@@ -182,7 +182,7 @@ export function buildVenue(density: number): Venue {
     const cx = 2.4 + i * 4.8;
     facadeShape.holes.push(archPath(cx, 0.7, 3.0, 4.4), archPath(cx, 6.0, 2.5, 3.4));
   }
-  const facade = new Mesh(new ExtrudeGeometry(facadeShape, { depth: 0.6, bevelEnabled: false }).rotateY(-Math.PI / 2), STONE);
+  const facade = stoneWall(new ExtrudeGeometry(facadeShape, { depth: 0.6, bevelEnabled: false }).rotateY(-Math.PI / 2));
   facade.position.set(x0 + 0.6, 0, mz);
   facade.castShadow = facade.receiveShadow = true;
   const shade = new MeshStandardMaterial({ color: '#3a2a1e', roughness: 1 });

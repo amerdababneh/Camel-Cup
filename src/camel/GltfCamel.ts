@@ -9,6 +9,7 @@ import {
   Object3D,
   Quaternion,
   SkinnedMesh,
+  Vector3,
   Vector4,
   type Texture,
 } from 'three';
@@ -64,6 +65,10 @@ const _q = new Quaternion();
 const lerp = (r: number[], t: number) => r[0] + (r[1] - r[0]) * t;
 
 /** One runner's copy of the rigged camel GLB, animated procedurally (the export has no clips). */
+const _v = new Vector3();
+/** The hooves sit this far into the soft sand rather than on top of it. */
+const SINK = 0.02;
+
 export class GltfCamel implements CamelView {
   readonly root = new Group();
   readonly nose: number;
@@ -122,7 +127,7 @@ export class GltfCamel implements CamelView {
     this.textures.push(tex);
     // the blanket hugs the coat within a few millimetres: a depth bias keeps the coat from poking through it
     const cloth = this.own(
-      new MeshStandardMaterial({ map: tex, roughness: 0.78, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+      new MeshStandardMaterial({ map: tex, roughness: 0.6, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     );
     const blanket = new SkinnedMesh(asset.blanket, cloth);
     blanket.position.copy(skin.position);
@@ -167,6 +172,49 @@ export class GltfCamel implements CamelView {
     }
     const ch = (k: ChainKey) => asset.chains[k].map((info) => ({ info, bone: get(info) }));
     this.chain = { spine: ch('spine'), neck: ch('neck'), tail: ch('tail') };
+
+    // each leg's hoof (the last bone of its chain) and its height at rest, when all four stand on the ground
+    this.root.updateMatrixWorld(true);
+    for (const leg of this.legs) {
+      const hoof = [...leg.bones].reverse().find((b) => b) ?? null;
+      this.hooves.push(hoof);
+      this.hoofRest.push(hoof ? this.hoofY(hoof) : 0);
+      if (hoof) this.feet.push(new Vector3());
+    }
+  }
+
+  private readonly hooves: (Bone | null)[] = [];
+  readonly feet: Vector3[] = [];
+  private readonly hoofRest: number[] = [];
+  private ground = 0;
+
+  /** A bone's height above the camel's own feet (root space). */
+  private hoofY(b: Bone) {
+    _v.setFromMatrixPosition(b.matrixWorld);
+    return this.root.worldToLocal(_v).y;
+  }
+
+  /**
+   * Keep the lowest hoof on the sand: posing the legs and bobbing the body lift or sink the feet, so after
+   * posing, the body moves by however far the lowest hoof is from its rest height.
+   */
+  private plant(moving: number) {
+    this.model.updateMatrixWorld(true);
+    let low = Infinity;
+    let k = 0;
+    for (let i = 0; i < this.hooves.length; i++) {
+      const h = this.hooves[i];
+      if (!h) continue;
+      const f = this.feet[k++];
+      this.root.worldToLocal(f.setFromMatrixPosition(h.matrixWorld));
+      f.y -= this.hoofRest[i];
+      low = Math.min(low, f.y);
+    }
+    if (!Number.isFinite(low)) return;
+    // a stride pushes the toe a little below the hoof bone; a small allowance keeps it out of the sand
+    this.ground = low - 0.025 * moving;
+    this.model.position.y -= this.ground + SINK;
+    for (const f of this.feet) f.y -= this.ground; // height of each hoof above the sand
   }
 
   private own<T extends Material>(m: T): T {
@@ -247,6 +295,7 @@ export class GltfCamel implements CamelView {
     this.pose(s0.bone, s0.info, 0.025 * sw);
     this.pose(s1.bone, s1.info, -0.03 * sw);
     this.pose(s2.bone, s2.info, -0.02 * sw);
+    this.plant(moving);
 
     // neck reaches forward at speed and pumps with the stride; head stays roughly level
     const idle = 1 - smoothstep(0, 1, sp);
@@ -297,6 +346,8 @@ function coatShader(m: MeshPhysicalMaterial, coat: Color, base: Color) {
   const uniforms = {
     uCoat: { value: coat },
     uBaseLum: { value: Math.max(0.02, lum) },
+    // the track's sand, dusted over the lower legs
+    uDust: { value: new Color('#b9895c') },
     // top line, legs, mottling strength, noise offset
     uMarks: { value: new Vector4(-0.28 + r() * 0.4, -0.25 + r() * 0.55, 0.1 + r() * 0.3, r() * 40) },
   };
@@ -313,6 +364,7 @@ function coatShader(m: MeshPhysicalMaterial, coat: Color, base: Color) {
 uniform vec3 uCoat;
 uniform float uBaseLum;
 uniform vec4 uMarks;
+uniform vec3 uDust;
 varying vec3 vBody;
 float coatHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -340,6 +392,9 @@ float coatNoise(vec3 x) {
   float n = coatNoise(vBody * vec3(3.0, 5.0, 7.0) + uMarks.w) * 0.65 + coatNoise(vBody * vec3(7.0, 11.0, 15.0) + uMarks.w) * 0.35;
   c *= 1.0 + uMarks.z * (n - 0.5);
   diffuseColor.rgb = mix(diffuseColor.rgb, min(c, vec3(0.92)), 0.9);
+  // sand dust: thick over the pads and fetlocks, thinning out up the cannon bones, patchy
+  float dust = 1.0 - smoothstep(0.015, 0.19 + 0.08 * (n - 0.5), vBody.y);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.8 + 0.4 * l / uBaseLum), dust * 0.62);
 }`,
       );
   };

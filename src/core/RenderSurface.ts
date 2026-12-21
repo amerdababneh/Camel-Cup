@@ -31,7 +31,7 @@ export class RenderSurface {
     renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(innerWidth, innerHeight);
     renderer.toneMapping = ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.82;
+    renderer.toneMappingExposure = 0.88;
     renderer.shadowMap.enabled = true; // the baked static shadows are on at every quality
     renderer.shadowMap.type = PCFShadowMap;
     container.appendChild(renderer.domElement);

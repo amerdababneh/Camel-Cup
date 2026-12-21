@@ -14,7 +14,8 @@ import {
 import { COURSE } from '../config';
 import { fbm3, noise2, ridged3 } from '../util/noise';
 import { registerNormalMap } from './surfaceFx';
-import { sandNormalTexture, sandTexture } from './textures';
+import { surfaceMap } from './textures';
+import type { Surfaces } from './surfaces';
 
 const tmp = new Vector3();
 const tq = new Quaternion();
@@ -56,7 +57,7 @@ export function duneHeight(x: number, z: number): number {
  * Ground out to the horizon. The grid is denser near the course (cubic spacing), so nearby dunes
  * get detail without spending vertices on the far distance.
  */
-export function buildGround(): Mesh {
+export function groundModel() {
   const N = 220;
   const map = (u: number) => Math.sign(u) * (420 * Math.abs(u) + 5600 * Math.abs(u) ** 3);
   const pos = new Float32Array((N + 1) * (N + 1) * 3);
@@ -86,14 +87,19 @@ export function buildGround(): Mesh {
       idx.push(a, b, a + 1, b, b + 1, a + 1);
     }
   }
+  return { pos, col, uv, idx: new Uint16Array(idx) };
+}
+
+export function buildGround(data: Surfaces): Mesh {
+  const { pos, col, uv, idx } = data.terrain.ground;
   const geo = new BufferGeometry();
   geo.setAttribute('position', new BufferAttribute(pos, 3));
   geo.setAttribute('color', new BufferAttribute(col, 3));
   geo.setAttribute('uv', new BufferAttribute(uv, 2));
-  geo.setIndex(idx);
+  geo.setIndex(new BufferAttribute(idx, 1));
   geo.computeVertexNormals();
-  const tex = sandTexture();
-  const nrm = sandNormalTexture();
+  const tex = surfaceMap(data.landscape.sand);
+  const nrm = surfaceMap(data.landscape.sandNormal, true);
   const mat = new MeshStandardMaterial({ map: tex, normalMap: nrm, vertexColors: true, roughness: 0.97 });
   mat.normalScale.set(0.85, 0.85);
   registerNormalMap(mat);

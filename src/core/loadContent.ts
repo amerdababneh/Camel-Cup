@@ -9,15 +9,16 @@ import { CarFleet } from '../cars/CarFleet';
 import { CARS } from '../config';
 import { preparePerson, type PersonAsset } from '../people/PeopleAsset';
 import { QUALITY, type Quality } from '../settings';
+import { prepareSurfaces } from '../world/prepareSurfaces';
 import { buildWorld, type World } from '../world/World';
 
 export type ProgressFn = (fraction: number, label: string) => void;
 
+type CamelFactory = (look: CamelLook) => CamelView;
+
 export interface Content {
   world: World;
   fleet: CarFleet;
-  /** Builds one runner's camel: the rigged GLB if it loaded, otherwise the procedural fallback. */
-  makeCamel: (look: CamelLook) => CamelView;
 }
 
 const PEOPLE = [
@@ -29,40 +30,45 @@ const PEOPLE = [
 export const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
 /** Load the models, prepare them and build the venue and the cars. */
-export async function loadContent(renderer: WebGLRenderer, scene: Scene, quality: Quality, progress: ProgressFn): Promise<Content> {
-  const lib = await AssetLibrary.load(renderer, (f, label) => progress(f * 0.7, tr('Loading {0}', lang() === 'ar' ? tr(label) : label.toLowerCase())));
-
-  progress(0.72, tr('Saddling the camels'));
-  await nextFrame();
-  const camelGltf = lib.get('camel');
-  const camelAsset = camelGltf ? prepareCamel(camelGltf) : null;
-  if (!camelAsset) console.warn('[camel] using the procedural camel');
-
-  progress(0.78, tr('Dressing the crowd'));
-  await nextFrame();
+export async function loadContent(
+  renderer: WebGLRenderer, scene: Scene, quality: Quality, progress: ProgressFn,
+  onLineup: (makeCamel: CamelFactory) => void,
+): Promise<Content> {
+  // Request the camel first. Its selection stage does not depend on the venue GLBs.
+  const models = AssetLibrary.load(renderer,
+    (f, label) => progress(f * 0.7, tr('Loading {0}', lang() === 'ar' ? tr(label) : label.toLowerCase())),
+    async gltf => {
+      await nextFrame();
+      const camel = gltf ? await prepareCamel(gltf) : null;
+      if (!camel) console.warn('[camel] using the procedural camel');
+      onLineup(look => camel ? new GltfCamel(camel, look) : new ProceduralCamel(look));
+    },
+  );
+  const surfaces = prepareSurfaces();
+  const lib = await models;
   const people: PersonAsset[] = [];
-  for (const [key, height] of PEOPLE) {
+  for (const [i, [key, height]] of PEOPLE.entries()) {
+    progress(0.78 + i * 0.03, tr('Dressing the crowd'));
+    await nextFrame();
     const g = lib.get(key);
     const p = g ? await preparePerson(g, key, height) : null;
     if (p) people.push(p);
   }
 
-  progress(0.88, tr('Building the venue'));
-  await nextFrame();
-  const world = buildWorld(
+  const world = await buildWorld(
     scene,
     renderer,
-    { people, palm: lib.get('datePalm'), bushLarge: lib.get('bushLarge'), bushes: lib.get('bushes'), rifle: lib.get('rifle') },
+    { surfaces, people, palm: lib.get('datePalm'), bushLarge: lib.get('bushLarge'), bushes: lib.get('bushes'), rifle: lib.get('rifle') },
     quality,
+    async fraction => {
+      progress(fraction, tr('Building the venue'));
+      await nextFrame();
+    },
   );
 
   progress(0.93, tr('Parking the cars'));
   await nextFrame();
   const fleet = new CarFleet(people, Math.round(CARS.parked * QUALITY[quality].parkedCars));
 
-  return {
-    world,
-    fleet,
-    makeCamel: (look) => (camelAsset ? new GltfCamel(camelAsset, look) : new ProceduralCamel(look)),
-  };
+  return { world, fleet };
 }

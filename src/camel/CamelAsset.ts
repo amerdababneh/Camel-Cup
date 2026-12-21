@@ -3,6 +3,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  BufferGeometryLoader,
   Color,
   Group,
   Matrix4,
@@ -16,6 +17,8 @@ import {
 } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { axisInParent, findSkinnedMesh, transferSkinWeights } from '../assets/skinning';
+import { cached } from '../assets/generatedCache';
+import { MODELS } from '../assets/manifest';
 import { averageColor } from '../util/image';
 
 /** Height of the loaded camel (ears) in metres. Racing dromedaries stand ~1.8 m at the hump. */
@@ -135,43 +138,7 @@ function widthField(tri: Float32Array, box: Box3): (y: number, z: number, side: 
   return (y, z, side) => (side > 0 ? plus : minus)[cy(y) * nz + cz(z)];
 }
 
-/**
- * How far the body reaches from the drape's axis (the line x = 0, y = axisY along z), by angle round
- * the axis and by z: 0.5° × 1 cm bins, each holding the furthest corner of every triangle that touches it.
- * Distance from a line is convex, so no point of a triangle is further out than its furthest corner:
- * the answer is never short of the real surface, fur crests included.
- */
-function radialField(tri: Float32Array, axisY: number, zMin: number, zMax: number): (a: number, z: number) => number {
-  const DA = Math.PI / 360;
-  const DZ = 0.01;
-  const na = 720;
-  const nz = Math.ceil((zMax - zMin) / DZ) + 1;
-  const field = new Float32Array(na * nz);
-  const ia = (a: number) => Math.min(na - 1, Math.max(0, Math.floor((a + Math.PI) / DA)));
-  const iz = (z: number) => Math.min(nz - 1, Math.max(0, Math.floor((z - zMin) / DZ)));
-  const tris = tri.length / 9;
-  for (let t = 0; t < tris; t++) {
-    let a0 = Infinity, a1 = -Infinity, z0 = Infinity, z1 = -Infinity, r = 0;
-    for (let k = 0; k < 3; k++) {
-      const o = t * 9 + k * 3;
-      const x = tri[o], y = tri[o + 1] - axisY, z = tri[o + 2];
-      const a = Math.atan2(-x, y); // same sense as the drape's rays: 0 straight up, − towards +x
-      a0 = Math.min(a0, a); a1 = Math.max(a1, a);
-      z0 = Math.min(z0, z); z1 = Math.max(z1, z);
-      r = Math.max(r, Math.hypot(x, y));
-    }
-    if (z1 < zMin || z0 > zMax || a1 - a0 > Math.PI) continue; // outside the cloth, or wrapping round under the belly
-    for (let i = ia(a0); i <= ia(a1); i++) {
-      for (let j = iz(z0); j <= iz(z1); j++) {
-        const k = i * nz + j;
-        if (r > field[k]) field[k] = r;
-      }
-    }
-  }
-  return (a, z) => field[ia(a) * nz + iz(z)];
-}
-
-export function prepareCamel(gltf: GLTF): CamelAsset | null {
+export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
   const model = gltf.scene;
   const mesh = findSkinnedMesh(model);
   if (!mesh) return null;
@@ -231,12 +198,39 @@ export function prepareCamel(gltf: GLTF): CamelAsset | null {
   if (missing.length) console.warn(`[camel] rig bones not found for: ${missing.join(', ')} — those parts won't animate`);
 
   // ---------- surface probes (static copy of the mesh in its rest pose) ----------
-  const probe = new Mesh(mesh.geometry, new MeshStandardMaterial());
+  // All tack rays lie in a constant-Z plane. Group the rest-pose triangles into
+  // 4 cm slices so each probe only intersects the triangles crossing its plane.
+  const source = mesh.geometry;
+  const positions = source.attributes.position;
+  const slices = new Map<number, number[]>();
+  const slice = (z: number) => Math.floor(z / 0.04);
+  const z = new Float64Array(positions.count);
+  for (let i = 0; i < positions.count; i++) {
+    z[i] = tmpV.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).z;
+  }
+  const vertex = (i: number) => source.index ? source.index.getX(i) : i;
+  const count = source.index?.count ?? positions.count;
+  for (let i = 0; i < count; i += 3) {
+    const a = vertex(i), b = vertex(i + 1), c = vertex(i + 2);
+    const lo = slice(Math.min(z[a], z[b], z[c]) - 1e-6);
+    const hi = slice(Math.max(z[a], z[b], z[c]) + 1e-6);
+    for (let k = lo; k <= hi; k++) {
+      if (!slices.has(k)) slices.set(k, []);
+      slices.get(k)!.push(a, b, c);
+    }
+  }
+  const indices = new Map<number, BufferAttribute>();
+  for (const [k, ids] of slices) indices.set(k, new BufferAttribute(new Uint32Array(ids), 1));
+  const probeGeometry = new BufferGeometry().setAttribute('position', positions);
+  const probe = new Mesh(probeGeometry, new MeshStandardMaterial());
   probe.matrixAutoUpdate = false;
   probe.matrixWorld.copy(mesh.matrixWorld);
   probe.matrix.copy(mesh.matrixWorld);
   const ray = new Raycaster();
   const hit = (from: Vector3, dir: Vector3) => {
+    const index = indices.get(slice(from.z));
+    if (!index) return null;
+    probeGeometry.setIndex(index);
     ray.set(from, dir);
     ray.far = 10;
     return ray.intersectObject(probe, false)[0] ?? null;
@@ -262,14 +256,21 @@ export function prepareCamel(gltf: GLTF): CamelAsset | null {
   }
 
   // ---------- saddle blanket draped over the back and hump ----------
-  const zFront = shoulder.z + 0.06;
-  const zBack = hip.z - 0.02;
-  const tri = bodyTriangles(mesh);
-  const blanketWorld = drapeBlanket(hit, widthField(tri, box), radialField(tri, humpY - 0.55, zBack - 0.05, zFront + 0.05), zFront, zBack, humpY);
-  coatTuck(mesh, blanketWorld, zFront, zBack);
-  const toGeo = mesh.matrixWorld.clone().invert();
-  blanketWorld.applyMatrix4(toGeo);
-  transferSkinWeights(blanketWorld, mesh);
+  const zFront = shoulder.z - 0.055;
+  const zBack = hip.z + 0.035;
+  // Only the rest-pose fit is shared. Each runner still binds its own skeleton and silks.
+  const fitVersion = JSON.stringify([1, MODELS.camel.url, mesh.geometry.attributes.position.count,
+    BL_NU, BL_NV, COAT_TUCK, zFront, zBack, humpY, mesh.matrixWorld.elements]);
+  const fitted = await cached('blanket', fitVersion, async () => {
+    const tri = bodyTriangles(mesh);
+    const geometry = drapeBlanket(hit, widthField(tri, box), zFront, zBack, humpY);
+    coatTuck(mesh, geometry, zFront, zBack);
+    geometry.applyMatrix4(mesh.matrixWorld.clone().invert());
+    transferSkinWeights(geometry, mesh);
+    return { geometry: geometry.toJSON(), cover: mesh.geometry.attributes.aCover.array };
+  });
+  const blanket = new BufferGeometryLoader().parse(fitted.geometry);
+  mesh.geometry.setAttribute('aCover', new BufferAttribute(fitted.cover, 1));
 
   // ---------- robot jockey: on the saddle just behind the top of the hump ----------
   // the very top of the hump is a narrow ridge of fur, so seat the pad on the average height around it
@@ -324,7 +325,7 @@ export function prepareCamel(gltf: GLTF): CamelAsset | null {
   return {
     template,
     chains,
-    blanket: blanketWorld,
+    blanket,
     seatU: (zFront - seatZ) / (zFront - zBack),
     jockey: { bone: seatBone.name, local: jockeyLocal, top: seatY + 0.75 },
     halter,
@@ -341,8 +342,6 @@ export function prepareCamel(gltf: GLTF): CamelAsset | null {
 function drapeBlanket(
   hit: (from: Vector3, dir: Vector3) => { point: Vector3; face?: { normal: Vector3 } | null } | null,
   width: (y: number, z: number, side: number) => number,
-  /** How far the body reaches from the axis (0, humpY − 0.55, z) at an angle round it; see radialField. */
-  reach: (a: number, z: number) => number,
   zFront: number,
   zBack: number,
   humpY: number,
@@ -351,7 +350,7 @@ function drapeBlanket(
   const NV = BL_NV;
   const aMax = (100 * Math.PI) / 180;
   const hem = 0.16; // extra drop below the last ray
-  const off = 0.025; // clearance from the skin
+  const off = 0.015; // clearance from the skin
   const cy = humpY - 0.55;
   const grid: Vector3[][] = [];
   const rays: { c: Vector3; d: Vector3; r: number }[][] = [];
@@ -435,46 +434,44 @@ function drapeBlanket(
     }
   }
 
-  // Final guarantee, over every triangle of the cloth and not just its corners: sample each triangle on a
-  // fine barycentric grid; wherever the body reaches within `off` of a sample (the fur crest along the top
-  // of the hump did, between two rays), push that triangle's corners out from the axis by the shortfall.
-  const toAxis = (p: Vector3) => Math.hypot(p.x, p.y - cy);
-  const pushOut = (p: Vector3, by: number) => {
-    const r = toAxis(p);
-    if (r < 1e-6) return;
-    const k = (r + by) / r;
-    p.x *= k;
-    p.y = cy + (p.y - cy) * k;
-  };
-  const S = 5;
-  const s = new Vector3();
-  for (let pass = 0; pass < 4; pass++) {
-    let worst = 0;
-    for (let i = 0; i < NU; i++) {
-      for (let j = 0; j < NV; j++) {
-        for (const [a, b, c] of [
-          [grid[i][j], grid[i + 1][j], grid[i][j + 1]],
-          [grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]],
-        ]) {
-          let short = 0;
-          for (let u = 0; u <= S; u++) {
-            for (let v = 0; v <= S - u; v++) {
-              const w = S - u - v;
-              s.set(0, 0, 0).addScaledVector(a, u / S).addScaledVector(b, v / S).addScaledVector(c, w / S);
-              const need = reach(Math.atan2(-s.x, s.y - cy), s.z) + off;
-              short = Math.max(short, need - toAxis(s));
-            }
-          }
-          if (short > 0) {
-            pushOut(a, short);
-            pushOut(b, short);
-            pushOut(c, short);
-            worst = Math.max(worst, short);
-          }
+  // Ease the silhouette across the shoulders and smooth the free edges too.
+  // The width field includes fur tips, so allow a little of the clearance to relax.
+  for (let pass = 0; pass < 5; pass++) {
+    const prev = grid.map(col => col.map(p => p.clone()));
+    for (let i = 0; i <= NU; i++) {
+      for (let j = 0; j <= NV; j++) {
+        const p = grid[i][j];
+        const left = prev[Math.max(0, i - 1)][j];
+        const right = prev[Math.min(NU, i + 1)][j];
+        p.x += (left.x + right.x - 2 * p.x) * 0.25;
+        p.y += (left.y + right.y - 2 * p.y) * 0.25;
+        if (j > 0 && j < NV) {
+          const avg = tmpV.copy(prev[i][j - 1]).lerp(prev[i][j + 1], 0.5);
+          p.lerp(avg, 0.35);
         }
+        const ray = rays[i][j];
+        const gap = tmpV.copy(p).sub(ray.c).dot(ray.d) - ray.r;
+        if (gap < -0.01) p.addScaledVector(ray.d, -gap - 0.01);
       }
     }
-    if (worst < 0.001) break;
+  }
+
+  // Pin each binding close to the coat and ease into the looser middle.
+  // The bottom row hangs below its ray, so fit it horizontally at hem height.
+  for (let i = 0; i <= NU; i++) {
+    const fit = 1 - smooth(0, 3, Math.min(i, NU - i));
+    if (!fit) continue;
+    for (let j = 0; j <= NV; j++) {
+      const p = grid[i][j];
+      const { c, d, r } = rays[i][j];
+      if (j === 0 || j === NV) {
+        const side = Math.sign(p.x);
+        const edge = hit(new Vector3(side, p.y, p.z), new Vector3(-side, 0, 0));
+        if (edge) p.x += (edge.point.x + side * 0.02 - p.x) * fit;
+      } else {
+        p.lerp(tmpV.copy(c).addScaledVector(d, r - off + (isFlank(j) ? 0.014 : 0.007)), fit);
+      }
+    }
   }
 
   const pos = new Float32Array((NU + 1) * (NV + 1) * 3);
@@ -484,7 +481,14 @@ function drapeBlanket(
       const k = i * (NV + 1) + j;
       const p = grid[i][j];
       pos.set([p.x, p.y, p.z], k * 3);
-      uv.set([i / NU, 1 - j / NV], k * 2);
+      // Anchor the stripes and race number to height above the hem. Blend
+      // back into the ridge at the top where the fabric bends over the hump.
+      const row = Math.min(j, NV - j);
+      const hemY = grid[i][j < NV / 2 ? 0 : NV].y;
+      const height = (p.y - hemY) / (1.55 * (zFront - zBack));
+      const blend = smooth(0.23, 0.5, row / NV);
+      const v = Math.min(0.46, height) * (1 - blend) + (row / NV) * blend;
+      uv.set([i / NU, j < NV / 2 ? 1 - v : v], k * 2);
     }
   }
   const idx: number[] = [];

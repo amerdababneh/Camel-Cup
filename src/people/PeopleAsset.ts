@@ -2,6 +2,8 @@ import { Box3, BufferAttribute, BufferGeometry, Group, Material, MeshStandardMat
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { cached } from '../assets/generatedCache';
+import { MODELS, type ModelKey } from '../assets/manifest';
 import { aimBone, bakePose, boneInfluence, findNode, findSkinnedMesh } from '../assets/skinning';
 
 /** Bodies are posed with target directions (model space, character faces +Z, its left is +X). */
@@ -100,62 +102,22 @@ export async function preparePerson(gltf: GLTF, name: string, height: number): P
   const families = {} as Record<Family, PersonLods>;
 
   for (const fam of Object.keys(FAMILIES) as Family[]) {
-    const geos: BufferGeometry[] = [];
-    let pivot = new Vector3();
-    let mask: Float32Array | null = null;
-    for (const pose of FAMILIES[fam]) {
-      const rig = cloneSkinned(template) as Group;
-      rig.updateMatrixWorld(true);
-      const mesh = findSkinnedMesh(rig)!;
-      applyPose(rig, pose);
-      geos.push(bakePose(mesh, rig));
-      if (!mask) {
-        const head = boneInfluence(mesh, [findNode(rig, /Head$/), findNode(rig, /HeadTop_End$/)]);
-        const neck = boneInfluence(mesh, [findNode(rig, /Neck$/)]);
-        const chest = boneInfluence(mesh, [findNode(rig, /Spine2$/)]);
-        mask = new Float32Array(head.length * 2);
-        for (let i = 0; i < head.length; i++) {
-          mask[i * 2] = 1 - Math.min(1, head[i] + neck[i]); // where the clothing tint may apply
-          mask[i * 2 + 1] = Math.min(1, head[i] + 0.65 * neck[i] + 0.2 * chest[i]); // follows the head turn
+    const version = JSON.stringify([1, MODELS[name as ModelKey]?.url, name, height, src.geometry.attributes.position.count,
+      FAMILIES[fam], LOD_RATIOS]);
+    const data = await cached('crowd-' + name + '-' + fam, version, () => bakeFamily(template, height, fam, simplifier));
+    families[fam] = {
+      pivot: new Vector3().fromArray(data.pivot),
+      lift: data.lift,
+      lods: data.lods.map(({ attributes, index }) => {
+        const g = new BufferGeometry();
+        for (const [key, { array, itemSize, normalized }] of attributes) {
+          g.setAttribute(key, new BufferAttribute(array, itemSize, normalized));
         }
-        const nk = findNode(rig, /Neck$/);
-        if (nk) pivot = nk.getWorldPosition(new Vector3());
-      }
-    }
-    const [base, ...targets] = geos;
-    const bp = base.attributes.position;
-    targets.forEach((t, k) => {
-      const tp = t.attributes.position;
-      const d = new Float32Array(bp.count * 3);
-      for (let i = 0; i < bp.count; i++) {
-        d[i * 3] = tp.getX(i) - bp.getX(i);
-        d[i * 3 + 1] = tp.getY(i) - bp.getY(i);
-        d[i * 3 + 2] = tp.getZ(i) - bp.getZ(i);
-      }
-      base.setAttribute(`aD${k + 1}`, new BufferAttribute(d, 3));
-      t.dispose();
-    });
-    base.setAttribute('aMask', new BufferAttribute(mask!, 2));
-
-    // seat contact: lowest point of the pose (sitting: under the thighs, ignoring the hanging feet)
-    let lift = 0;
-    if (fam === 'sit') {
-      let minY = Infinity;
-      for (let i = 0; i < bp.count; i++) if (bp.getZ(i) < 0.05 && bp.getY(i) > height * 0.15) minY = Math.min(minY, bp.getY(i));
-      lift = -minY;
-    } else {
-      let minY = Infinity;
-      for (let i = 0; i < bp.count; i++) minY = Math.min(minY, bp.getY(i));
-      lift = -minY;
-    }
-
-    const lods = [base];
-    for (const r of LOD_RATIOS.slice(1)) {
-      const g = await simplifier.modify(base, Math.floor(base.attributes.position.count * (1 - r)));
-      g.computeBoundingSphere();
-      lods.push(g);
-    }
-    families[fam] = { lods, pivot, lift };
+        if (index) g.setIndex(new BufferAttribute(index, 1));
+        g.computeBoundingSphere();
+        return g;
+      }),
+    };
   }
 
   return {
@@ -167,6 +129,76 @@ export async function preparePerson(gltf: GLTF, name: string, height: number): P
     families,
     template,
     materials: [mat],
+  };
+}
+
+// Cache only packed vertex data. The skeleton, materials and live instances stay per scene.
+async function bakeFamily(template: Group, height: number, fam: Family, simplifier: SimplifyModifier) {
+  const geos: BufferGeometry[] = [];
+  let pivot = new Vector3();
+  let mask: Float32Array | null = null;
+  for (const pose of FAMILIES[fam]) {
+    const rig = cloneSkinned(template) as Group;
+    rig.updateMatrixWorld(true);
+    const mesh = findSkinnedMesh(rig)!;
+    applyPose(rig, pose);
+    geos.push(bakePose(mesh, rig));
+    if (!mask) {
+      const head = boneInfluence(mesh, [findNode(rig, /Head$/), findNode(rig, /HeadTop_End$/)]);
+      const neck = boneInfluence(mesh, [findNode(rig, /Neck$/)]);
+      const chest = boneInfluence(mesh, [findNode(rig, /Spine2$/)]);
+      mask = new Float32Array(head.length * 2);
+      for (let i = 0; i < head.length; i++) {
+        mask[i * 2] = 1 - Math.min(1, head[i] + neck[i]); // where the clothing tint may apply
+        mask[i * 2 + 1] = Math.min(1, head[i] + 0.65 * neck[i] + 0.2 * chest[i]); // follows the head turn
+      }
+      const nk = findNode(rig, /Neck$/);
+      if (nk) pivot = nk.getWorldPosition(new Vector3());
+    }
+  }
+  const [base, ...targets] = geos;
+  const bp = base.attributes.position;
+  targets.forEach((t, k) => {
+    const tp = t.attributes.position;
+    const d = new Float32Array(bp.count * 3);
+    for (let i = 0; i < bp.count; i++) {
+      d[i * 3] = tp.getX(i) - bp.getX(i);
+      d[i * 3 + 1] = tp.getY(i) - bp.getY(i);
+      d[i * 3 + 2] = tp.getZ(i) - bp.getZ(i);
+    }
+    base.setAttribute(`aD${k + 1}`, new BufferAttribute(d, 3));
+    t.dispose();
+  });
+  base.setAttribute('aMask', new BufferAttribute(mask!, 2));
+
+  // seat contact: lowest point of the pose (sitting: under the thighs, ignoring the hanging feet)
+  let lift = 0;
+  if (fam === 'sit') {
+    let minY = Infinity;
+    for (let i = 0; i < bp.count; i++) if (bp.getZ(i) < 0.05 && bp.getY(i) > height * 0.15) minY = Math.min(minY, bp.getY(i));
+    lift = -minY;
+  } else {
+    let minY = Infinity;
+    for (let i = 0; i < bp.count; i++) minY = Math.min(minY, bp.getY(i));
+    lift = -minY;
+  }
+
+  const lods = [base];
+  for (const r of LOD_RATIOS.slice(1)) {
+    const g = await simplifier.modify(base, Math.floor(base.attributes.position.count * (1 - r)));
+    g.computeBoundingSphere();
+    lods.push(g);
+  }
+  return {
+    pivot: pivot.toArray(),
+    lift,
+    lods: lods.map(g => ({
+      index: g.index?.array,
+      attributes: Object.entries(g.attributes).map(([name, attr]) => {
+        const { array, itemSize, normalized } = 'isInterleavedBufferAttribute' in attr ? attr.clone() : attr;
+        return [name, { array, itemSize, normalized }] as const;
+      }),
+    })),
   };
 }
 

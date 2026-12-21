@@ -35,11 +35,12 @@ export interface Environment {
 }
 
 /**
- * Afternoon light: the sun stands ahead of the field, over the stands side, high enough to keep shadows short,
- * running back toward the chase camera and the High lens flare catches it near the top of the frame.
+ * Late-afternoon light: the sun stands ahead of the field, over the stands side, low enough that long
+ * shadows run back toward the chase camera and the sun sits in the top left of its frame (clear of the HUD
+ * bars on wide screens), where the High lens flare catches it.
  */
-const SUN_ELEVATION = 30;
-const SUN_AZIMUTH = 28;
+const SUN_ELEVATION = 17;
+const SUN_AZIMUTH = 30;
 
 /** Objects whose shadows are baked live on this layer only (the main cameras enable it too). */
 export const STATIC_LAYER = 1;
@@ -88,9 +89,9 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
     const sky = new Sky();
     sky.scale.setScalar(15000);
     const u = sky.material.uniforms;
-    u.turbidity.value = 3.2;
+    u.turbidity.value = 2.7;
     u.rayleigh.value = 2.2;
-    u.mieCoefficient.value = 0.004;
+    u.mieCoefficient.value = 0.0028;
     u.mieDirectionalG.value = 0.82;
     u.sunPosition.value.copy(sunDir);
     if (u.cloudCoverage) u.cloudCoverage.value = clouds;
@@ -108,9 +109,12 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
   envSky.material.uniforms.showSunDisc.value = 0;
   envSky.material.uniforms.mieCoefficient.value = 0.0015;
   envScene.add(envSky);
+  // the lower half is sunlit sand, as bright as the sand really is: its warm bounce lights the shaded
+  // sides and bellies of camels, people and cars, which otherwise take only the sky's cool light and
+  // look cut out and pasted onto the ground
   const envGround = new Mesh(
     new SphereGeometry(40, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-    new MeshBasicMaterial({ color: '#b06a40', side: BackSide }),
+    new MeshBasicMaterial({ color: new Color('#d2a07a').multiplyScalar(2.3), side: BackSide }),
   );
   envGround.position.y = -1;
   envScene.add(envGround);
@@ -126,9 +130,10 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
 
   // fill kept low against the sun so shadows stay dense, as under a clear desert sky
   const hemi = new HemisphereLight('#d7e3ee', '#b87a52', 0.24);
+  hemi.groundColor.set('#cf9a6a').multiplyScalar(1.8); // the sand's bounce, stronger than the sky's fill
   scene.add(hemi);
   installBakedShadowChunk();
-  const sun = new DirectionalLight('#ffe3bd', 4.3);
+  const sun = new DirectionalLight('#ffdab0', 7.6);
   sun.castShadow = true;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 900;

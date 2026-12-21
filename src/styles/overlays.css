@@ -192,3 +192,7 @@
   .res-scroll { max-height: 30vh; margin-bottom: 10px; }
   .sheet-buttons .btn { padding: 10px; }
 }
+.set-btn { margin-inline-start: auto; padding: 8px 16px; font-size: 15px; border-radius: 12px; }
+
+/* pause, settings and the other sheets sit above the race HUD, the two-finger touch area and the practice card */
+.overlay { z-index: 10; }

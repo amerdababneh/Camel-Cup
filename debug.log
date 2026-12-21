@@ -1,0 +1,42 @@
+[1221/232347.142:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232348.366:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/232349.087:ERROR:gl_utils.cc(426)] [.WebGL-0x303400998d00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/232351.246:ERROR:gl_utils.cc(426)] [.WebGL-0x303400998d00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/232352.156:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232352.716:ERROR:gl_utils.cc(426)] [.WebGL-0x303400998d00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/232353.077:ERROR:gl_utils.cc(426)] [.WebGL-0x303400998d00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+[1221/232402.174:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232422.185:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232525.469:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232526.763:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/232550.861:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/232552.123:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/233708.337:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/233709.372:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234020.199:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234021.466:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234025.218:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234101.632:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234102.885:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234106.647:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234308.450:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234309.768:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234312.318:ERROR:gl_utils.cc(426)] [.WebGL-0x278c01789c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/234325.379:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234326.649:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234328.341:ERROR:gl_utils.cc(426)] [.WebGL-0x288400b90700]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/234340.664:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234341.887:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234343.486:ERROR:gl_utils.cc(426)] [.WebGL-0x6f7c01120700]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/234344.065:ERROR:gl_utils.cc(426)] [.WebGL-0x6f7c01120700]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/234344.580:ERROR:gl_utils.cc(426)] [.WebGL-0x6f7c01120700]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+[1221/234345.088:ERROR:gl_utils.cc(426)] [.WebGL-0x6f7c01120700]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+[1221/234345.671:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234355.690:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234415.706:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234452.389:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234453.724:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234457.396:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234524.581:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.
+[1221/234525.793:WARNING:viz_main_impl.cc(85)] VizNullHypothesis is disabled (not a warning)
+[1221/234529.603:WARNING:dns_config_service_win.cc(605)] Failed to read DnsConfig.

@@ -2,6 +2,9 @@ import { tiledInstances, type TileItem } from '../util/tiles';
 import { addMirage, registerNormalMap } from './surfaceFx';
 import {
   BoxGeometry,
+  BufferAttribute,
+  type BufferGeometry,
+  Color,
   CanvasTexture,
   CatmullRomCurve3,
   ConeGeometry,
@@ -21,17 +24,9 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { COURSE, LEFT_ROAD, RACE, RIGHT_ROAD, TRACK } from '../config';
-import {
-  asphaltNormalTexture,
-  bannerTexture,
-  boardTexture,
-  roadTexture,
-  sandTexture,
-  signTexture,
-  stripeTexture,
-  trackTextures,
-} from './textures';
+import { COURSE, LEFT_ROAD, RIGHT_ROAD, TRACK } from '../config';
+import { bannerTexture, boardTexture, signTexture, stripeTexture, surfaceMap } from './textures';
+import { HALF, ROADS, ROAD_TILE, TILE, type Surfaces } from './surfaces';
 
 export const W = TRACK.width;
 export const Z0 = COURSE.zMin;
@@ -47,6 +42,24 @@ const tm = new Matrix4();
 export const STONE = new MeshStandardMaterial({ color: '#e3cfab', roughness: 0.82 });
 export const TRIM = new MeshStandardMaterial({ color: '#8f6236', roughness: 0.6 });
 
+// Warm sandstone at ground level fading to sunlit limestone along the roofline.
+const stoneGradient = new MeshStandardMaterial({ vertexColors: true, roughness: STONE.roughness });
+export function stoneWall(geometry: BufferGeometry) {
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const position = geometry.attributes.position;
+  const colors = new BufferAttribute(new Float32Array(position.count * 3), 3);
+  const base = new Color('#b38560');
+  const top = new Color('#f6e4bf');
+  const c = new Color();
+  for (let i = 0; i < position.count; i++) {
+    c.lerpColors(base, top, (position.getY(i) - min.y) / (max.y - min.y));
+    colors.setXYZ(i, c.r, c.g, c.b);
+  }
+  geometry.setAttribute('color', colors);
+  return new Mesh(geometry, stoneGradient);
+}
+
 export interface StartGate {
   group: Group;
   open(): void;
@@ -55,35 +68,29 @@ export interface StartGate {
 }
 
 /** Racing surface, owners' roads and the sand berms beyond them. */
-export function buildSurfaces(berms: { left: [number, number][]; right: [number, number][] }): Object3D[] {
+export function buildSurfaces(data: Surfaces, berms: { left: [number, number][]; right: [number, number][] }): Object3D[] {
   const out: Object3D[] = [];
   // one texture across the whole surface (lanes, prints and the packed strips by the rails line up with
   // the course), repeating every 16 m along it. The surface runs on past both rails, as loose sand, to the
   // roads' shoulders, so no open desert shows between the course and the roads.
-  const TILE = 16;
-  const half = Math.min(LEFT_ROAD.inner, -RIGHT_ROAD.inner) - 1; // the road planes start 1 m short of each road
-  const lanes = Array.from({ length: RACE.fieldSize }, (_, i) => RACE.firstLane + i * RACE.laneWidth);
-  const { map, normalMap } = trackTextures(2 * half, TILE, half - W / 2, lanes);
+  const map = surfaceMap(data.track.map, false, true);
+  const normalMap = surfaceMap(data.track.normalMap, true, true);
   map.repeat.set(1, LEN / TILE);
   normalMap.repeat.set(1, LEN / TILE);
   const trackMat = new MeshStandardMaterial({ map, normalMap, roughness: 0.96 });
   registerNormalMap(trackMat);
   addMirage(trackMat);
-  const surface = new Mesh(new PlaneGeometry(2 * half, LEN).rotateX(-Math.PI / 2), trackMat);
+  const surface = new Mesh(new PlaneGeometry(2 * HALF, LEN).rotateX(-Math.PI / 2), trackMat);
   surface.position.set(0, 0.02, ZMID);
   surface.receiveShadow = true;
   out.push(surface);
 
   // asphalt roads: one texture across each road (its lane lines and the sand along its edges line up with
   // the road), repeating every 18 m; the aggregate's relief is a fine normal map tiled every 2.5 m
-  const ROAD_TILE = 18;
-  const grain = asphaltNormalTexture();
-  for (const [inner, outer, lanes] of [
-    [LEFT_ROAD.inner, LEFT_ROAD.outer, TRACK.leftRoad.lanes],
-    [RIGHT_ROAD.inner, RIGHT_ROAD.outer, TRACK.rightRoad.lanes],
-  ]) {
+  const grain = surfaceMap(data.asphalt.grain, true);
+  for (const [i, { inner, outer }] of ROADS.entries()) {
     const w = Math.abs(outer - inner) + 2; // 1 m sand shoulder each side
-    const tex = roadTexture(w, 1, lanes, ROAD_TILE);
+    const tex = surfaceMap(data.asphalt.roads[i], false, true);
     tex.repeat.set(1, LEN / ROAD_TILE);
     const nrm = grain.clone();
     nrm.needsUpdate = true;
@@ -99,7 +106,7 @@ export function buildSurfaces(berms: { left: [number, number][]; right: [number,
   }
 
   // sand berms beyond each road over the given z ranges (left open at the stands and car park)
-  const bermTex = sandTexture();
+  const bermTex = surfaceMap(data.landscape.berm);
   bermTex.repeat.set(0.12, 0.12);
   const bermMat = new MeshStandardMaterial({ map: bermTex, roughness: 0.97 });
   for (const [za, zb] of berms.left) out.push(berm(LEFT_ROAD.outer + 0.5, 1, za, zb, bermMat));
@@ -179,7 +186,7 @@ export function gantry(tex: CanvasTexture): Group {
   const g = new Group();
   const x = W / 2 + 1.6;
   for (const sx of [-1, 1]) {
-    const pillar = new Mesh(new BoxGeometry(1.3, 8.6, 1.3), STONE);
+    const pillar = stoneWall(new BoxGeometry(1.3, 8.6, 1.3));
     pillar.position.set(sx * x, 4.3, 0);
     const band = new Mesh(new BoxGeometry(1.42, 0.3, 1.42), TRIM);
     band.position.set(sx * x, 8.3, 0);

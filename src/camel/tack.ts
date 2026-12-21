@@ -29,7 +29,7 @@ export function blanketTexture(num: number, cloth: string, accent: string, seatU
   g.fillStyle = cloth;
   g.fillRect(0, 0, W, H);
   // woven texture: fine cross-hatching
-  g.globalAlpha = 0.06;
+  g.globalAlpha = 0.025;
   g.strokeStyle = '#000';
   g.lineWidth = 1;
   for (let i = 0; i < W; i += 4) {
@@ -38,7 +38,7 @@ export function blanketTexture(num: number, cloth: string, accent: string, seatU
     g.lineTo(i, H);
     g.stroke();
   }
-  g.globalAlpha = 0.04;
+  g.globalAlpha = 0.015;
   g.strokeStyle = '#fff';
   for (let j = 0; j < H; j += 4) {
     g.beginPath();
@@ -67,24 +67,25 @@ export function blanketTexture(num: number, cloth: string, accent: string, seatU
   // number roundels on both flanks
   const roundel = (cy: number, sx: number, sy: number) => {
     g.save();
-    g.translate(W * 0.47, cy);
+    g.translate(W * 0.425, cy);
     g.scale(sx, sy);
     g.fillStyle = '#ffffff';
     g.beginPath();
-    g.ellipse(0, 0, 70, 62, 0, 0, Math.PI * 2);
+    g.ellipse(0, 0, 62, 40, 0, 0, Math.PI * 2);
     g.fill();
     g.lineWidth = 8;
     g.strokeStyle = accent;
     g.stroke();
     g.fillStyle = '#121212';
-    g.font = 'bold 92px "Barlow Condensed", Arial, sans-serif';
+    g.font = 'bold 76px "Barlow Condensed", Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(String(num), 0, 6);
+    g.scale(1, 0.65);
+    g.fillText(String(num), 0, 5, 107);
     g.restore();
   };
-  roundel(H * 0.15, 1, -1); // left flank: canvas y grows toward the spine, so flip vertically
-  roundel(H * 0.85, -1, 1); // right flank: front is toward canvas x = 0, so flip horizontally
+  roundel(H * 0.18, 1, -1); // left flank: canvas y grows toward the spine, so flip vertically
+  roundel(H * 0.82, -1, 1); // right flank: front is toward canvas x = 0, so flip horizontally
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 8;
@@ -116,12 +117,12 @@ export function buildJockey(cloth: string, accent: string): Jockey {
   // built at nominal size, then shown larger and raised so it stands clear of the saddle cloth
   const group = new Group();
   group.scale.setScalar(1.5);
-  group.position.y = 0.03;
+  group.position.y = 0.005;
   root.add(group);
-  const silk = new MeshStandardMaterial({ color: cloth, roughness: 0.4 });
-  const trim = new MeshStandardMaterial({ color: accent, roughness: 0.45 });
-  const shell = new MeshStandardMaterial({ color: '#f1f2f4', roughness: 0.35 });
-  const visor = new MeshStandardMaterial({ color: '#d9dde2', roughness: 0.3 });
+  const silk = new MeshStandardMaterial({ color: cloth, roughness: 0.3 });
+  const trim = new MeshStandardMaterial({ color: accent, roughness: 0.34 });
+  const shell = new MeshStandardMaterial({ color: '#f1f2f4', roughness: 0.2 });
+  const visor = new MeshStandardMaterial({ color: '#d9dde2', roughness: 0.12, metalness: 0.2 });
   const glow = new MeshStandardMaterial({ color: '#8ff7ff', emissive: '#3fe6ff', emissiveIntensity: 1.8, roughness: 0.2 });
   const dark = new MeshStandardMaterial({ color: '#1d1d1f', roughness: 0.5, metalness: 0.3 });
   const leather = new MeshStandardMaterial({ color: '#4a2f1d', roughness: 0.8 });

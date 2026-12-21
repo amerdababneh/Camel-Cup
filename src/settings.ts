@@ -2,6 +2,8 @@
 export type Quality = 'low' | 'medium' | 'high';
 export type Lang = 'en' | 'ar';
 export type RaceCam = 'chase' | 'side' | 'tv';
+/** Two-finger: swipe to run, tap to pace (the default). Easy: on-screen PACE and RUN buttons. */
+export type Controls = 'fingers' | 'easy';
 
 export interface Settings {
   /** 0..1 crowd and engine ambience (0 = switched off). */
@@ -19,6 +21,8 @@ export interface Settings {
   shake: boolean;
   /** Race camera. */
   camera: RaceCam;
+  /** How a touch screen rides the camel. Keys work with either. */
+  controls: Controls;
 }
 
 /** Levels an audio switch restores when turned on (the switches only offer on and off). */
@@ -42,6 +46,7 @@ const DEFAULTS: Settings = {
   hints: true,
   shake: true,
   camera: 'chase',
+  controls: 'fingers',
 };
 
 export function loadSettings(): Settings {
@@ -61,6 +66,7 @@ export function loadSettings(): Settings {
   if (!QUALITIES.includes(s.quality)) s.quality = DEFAULTS.quality;
   if (!LANGS.includes(s.lang)) s.lang = DEFAULTS.lang;
   if (!RACE_CAMS.includes(s.camera)) s.camera = DEFAULTS.camera;
+  if (s.controls !== 'fingers' && s.controls !== 'easy') s.controls = DEFAULTS.controls;
   // ?lang=ar / ?quality=low in the address override the saved value (for sharing a link or a quick test)
   const q = new URLSearchParams(location.search);
   const lang = q.get('lang') as Lang | null;

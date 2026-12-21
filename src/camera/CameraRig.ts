@@ -45,8 +45,6 @@ export class CameraRig {
   private readonly lookOff = new Vector3();
   private readonly dPos = new Vector3();
   private readonly dLook = new Vector3();
-  private readonly t1 = new Vector3();
-  private readonly t2 = new Vector3();
   private fov = 45;
   private cut = true;
   /** Camera shake on the chase shot (player setting). */
@@ -58,6 +56,11 @@ export class CameraRig {
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(45, aspect, 0.1, 20000);
+  }
+
+  /** The ride camera starts wide and high, then glides in over ~3 s (used at the off). */
+  pullBack() {
+    this.startPull = 1;
   }
 
   setMode(m: CamMode) {
@@ -98,26 +101,25 @@ export class CameraRig {
         break;
       }
       case 'gate': {
-        // dolly from high in front of the line down to camel-eye height
-        a.set(0, 0, ctx.startZ);
-        const t = Math.min(1, ctx.phaseT / 2.6);
-        const e = 1 - Math.pow(1 - t, 3);
-        this.t1.set(-10, 16, 55);
-        this.t2.set(3, 2.4, 13);
-        this.dPos.lerpVectors(this.t1, this.t2, e);
-        this.dLook.set(0, 1.9, -2);
+        // Sweep across the front of the field, keeping the near pillar outside the lineup.
+        a.set(0, 0, ctx.startZ - 2);
+        const t = Math.min(1, ctx.phaseT / 5.6);
+        const angle = (t - 0.5) * 1.55;
+        const radius = Math.max(18, 29 / this.camera.aspect) + 3 * (1 - t);
+        this.dPos.set(Math.sin(angle) * radius, 7.5 - 4 * t, Math.cos(angle) * radius);
+        this.dLook.set(0, 2.7 - t, 0);
         fov = 48; kPos = 30; kLook = 30;
         break;
       }
       case 'chase': {
-        // riding with the camel: just behind and above the hump, its neck and head low in the frame,
+        // riding with the camel: a little behind and above it, the jockey low in the frame,
         // a wide lens on the field ahead
         a.copy(fr!.pos);
         // at the line: pulled well back and up to show the field; after the off it glides in over ~3 s
         this.startPull = ctx.phaseT < 99 ? 1 : Math.max(0, this.startPull - dt / 3);
         const e = this.startPull * this.startPull * (3 - 2 * this.startPull);
-        this.dPos.set(0, 3.1 + 4.6 * e, -2.35 - 10 * e);
-        this.dLook.set(0, 2.15 - 0.2 * e, 12);
+        this.dPos.set(0, 3.7 + 4 * e, -4.6 - 7.75 * e);
+        this.dLook.set(0, 2 - 0.05 * e, 12);
         fov = 58 + 5 * speedK + (fr!.mode === 'sprint' && !fr!.finished ? 3 : 0);
         kPos = 14; kLook = 14;
         break;

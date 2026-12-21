@@ -12,6 +12,8 @@
     "postinstall": "node scripts/copy-decoders.mjs"
   },
   "dependencies": {
+    "peerjs": "^1.5.4",
+    "qrcode-generator": "^1.4.4",
     "three": "^0.187.0"
   },
   "devDependencies": {

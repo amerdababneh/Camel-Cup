@@ -28,8 +28,10 @@ import { buildGround, mountains } from './terrain';
 import { buildVegetation } from './vegetation';
 import { buildVenue, performerSpots, planterSpots } from './venue';
 import { SURFACE_UNIFORMS, setNormalMaps } from './surfaceFx';
+import type { Surfaces } from './surfaces';
 
 export interface WorldAssets {
+  surfaces: Promise<Surfaces>;
   people: PersonAsset[];
   palm: GLTF | null;
   bushLarge: GLTF | null;
@@ -61,7 +63,11 @@ export interface World {
   update(dt: number, time: number, focus: Vector3, excite: number, shadowRadius: number, cam: Vector3): void;
 }
 
-export function buildWorld(scene: Scene, renderer: WebGLRenderer, assets: WorldAssets, quality: Quality): World {
+export async function buildWorld(
+  scene: Scene, renderer: WebGLRenderer, assets: WorldAssets, quality: Quality,
+  checkpoint: (fraction: number) => Promise<void>,
+): Promise<World> {
+  await checkpoint(0.84);
   const q = QUALITY[quality];
   const env = buildEnvironment(scene, renderer, quality);
 
@@ -71,18 +77,14 @@ export function buildWorld(scene: Scene, renderer: WebGLRenderer, assets: WorldA
     scene.add(...objs);
     statics.push(...objs);
   };
-  add(buildGround(), ...mountains(), ...farRanges(quality === 'low' ? 0.6 : 1)); // red ranges on the horizon, sandstone ranges in front
-  add(
-    ...buildSurfaces({
-      left: [[Z0, VENUE.area.z0 - 4], [VENUE.area.z1 + 4, Z1]],
-      right: [[Z0, VENUE.screen.z - 14], [VENUE.park.z1 + 12, Z1]],
-    }),
-  );
+  await checkpoint(0.85);
+  add(...mountains());
   add(...rails(), finishGantry(), ...hoardings(), ...distanceSigns());
   const gate = startGate();
   scene.add(gate.group);
 
   // stands, majlis, apron, screen, roadside billboards
+  await checkpoint(0.87);
   const venue = buildVenue(q.crowdDensity);
   add(venue.root, ...billboards());
 
@@ -102,6 +104,14 @@ export function buildWorld(scene: Scene, renderer: WebGLRenderer, assets: WorldA
   }
   // everything above stands still: its shadows go in the baked map (the start gate, the razfa troupe,
   // camels and cars stay in the live one)
+  await checkpoint(0.89);
+  const surfaces = await assets.surfaces;
+  add(...farRanges(surfaces.terrain.ranges, quality === 'low' ? 0.6 : 1));
+  add(buildGround(surfaces), ...buildSurfaces(surfaces, {
+    left: [[Z0, VENUE.area.z0 - 4], [VENUE.area.z1 + 4, Z1]],
+    right: [[Z0, VENUE.screen.z - 14], [VENUE.park.z1 + 12, Z1]],
+  }));
+  await checkpoint(0.91);
   env.markStatic(statics);
   setNormalMaps(q.normalMaps);
   SURFACE_UNIFORMS.uMirage.value = q.effects ? 1 : 0;

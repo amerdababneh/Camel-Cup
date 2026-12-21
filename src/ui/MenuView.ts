@@ -43,6 +43,10 @@ const stars = (v: number) =>
 export class MenuView {
   static readonly template = /* html */ `
 <div id="menu" class="menu hidden">
+  <div class="lineup-wait" role="status">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-camel"/></svg>
+    <span>Saddling the camels</span>
+  </div>
   <header class="menu-top">
     <div class="menu-top-left">
       <button class="round-btn" id="btn-home" aria-label="Home">${icon('i-chev-l')}</button>
@@ -65,13 +69,43 @@ export class MenuView {
     <div class="sel-card" id="feature"></div>
     <div class="sel-foot">
       <div class="sel-dots" id="cards"></div>
-      <button class="btn primary race-btn" id="btn-start">${icon('i-flag')}<span>Race!</span></button>
+      <button class="btn primary race-btn" id="btn-start">${icon('i-flag')}<span id="race-action">Race!</span><bdi id="race-percent"></bdi><i class="race-track" aria-hidden="true"></i></button>
     </div>
   </div>
 </div>`;
 
   private last: { field: CamelDef[]; selected: number; distance: number; on: MenuHandlers } | null = null;
   private swipeBound = false;
+  private percent = 0;
+  private startQueued = false;
+
+  get queued() { return this.startQueued; }
+
+  setQueued(value: boolean) {
+    if (value === this.startQueued) return;
+    this.startQueued = value;
+    this.paintStart();
+  }
+
+  setProgress(fraction: number) {
+    const percent = Math.min(100, Math.floor(fraction * 100));
+    if (percent <= this.percent) return;
+    this.percent = percent;
+    if (percent === 100) this.startQueued = false;
+    if (!$('menu').classList.contains('hidden')) this.paintStart();
+  }
+
+  private paintStart() {
+    const button = $('btn-start');
+    const loading = this.percent < 100;
+    const pct = lang() === 'ar' ? arabicDigits(this.percent) + '٪' : this.percent + '%';
+    button.classList.toggle('is-loading', loading);
+    button.style.setProperty('--progress', this.percent + '%');
+    button.querySelector('use')!.setAttribute('href', this.queued ? '#i-x' : '#i-flag');
+    $('race-action').textContent = tr(this.queued ? 'Cancel' : 'Race!');
+    $('race-percent').textContent = loading ? pct : '';
+    button.title = loading ? tr(this.queued ? 'Cancel automatic start' : 'Start when ready') : '';
+  }
 
   show(field: CamelDef[], selected: number, distance: number, on: MenuHandlers) {
     // remember the choices as they change, so a language switch can redraw the same state
@@ -94,7 +128,15 @@ export class MenuView {
     });
     $<HTMLButtonElement>('sel-prev').onclick = () => this.step(-1);
     $<HTMLButtonElement>('sel-next').onclick = () => this.step(1);
-    $<HTMLButtonElement>('btn-start').onclick = on.start;
+    const start = $<HTMLButtonElement>('btn-start');
+    start.onclick = on.start;
+    // Native Enter already clicks the button. Don't also trigger the game's shortcut.
+    start.onkeydown = e => {
+      if (e.code !== 'Enter') return;
+      e.stopPropagation();
+      if (e.repeat) e.preventDefault();
+    };
+    this.paintStart();
     $<HTMLButtonElement>('btn-settings').onclick = on.settings;
     $<HTMLButtonElement>('btn-home').onclick = on.home;
     this.bindSwipe();
@@ -104,6 +146,7 @@ export class MenuView {
 
   hide() {
     show('menu', false);
+    this.setQueued(false);
   }
 
   /** Next / previous camel (wraps round). */

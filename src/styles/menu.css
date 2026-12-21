@@ -174,13 +174,15 @@ html[dir='rtl'] .star.half { background: linear-gradient(270deg, var(--gold) 50%
 
 /* phones held sideways: card on the left, race button on the right, all low */
 @media (max-height: 520px) and (orientation: landscape) {
-        .select-head { top: calc(var(--gutter) + 4px); left: 30%; right: 30%; }
-  .select-head h1 { font-size: 22px; }
+  .select-head { top: calc(var(--gutter) + 9px); inset-inline: 58px auto; }
+  .menu .select-head h1 { font-size: clamp(16px, 2.7vw, 25px); }
   .select-head .sh-count { margin-top: 4px; font-size: 13px; }
-  .slide-btn { width: 50px; height: 50px; }
+  .menu .slide-btn { width: 50px; height: 50px; top: 36%; }
   .slide-btn svg { width: 26px; height: 26px; }
-  .menu-bottom { bottom: 6px; width: min(720px, calc(100vw - 2 * var(--gutter))); grid-template-columns: 1fr auto; align-items: end; gap: 10px; }
-  .sel-card { padding: 10px 14px; }
+  .menu-bottom { bottom: 14px; width: min(720px, calc(100vw - 2 * var(--gutter))); grid-template-columns: 1fr auto; align-items: end; gap: 10px; }
+  .sel-card { padding: 8px 14px; }
+  .f-advice { font-size: 12px; margin-top: 5px; }
+  .f-stat { padding-block: 5px; }
   .f-name { font-size: 22px; }
   .f-num { width: 40px; height: 40px; font-size: 22px; }
   .f-stats { margin-top: 8px; }
@@ -189,9 +191,160 @@ html[dir='rtl'] .star.half { background: linear-gradient(270deg, var(--gold) 50%
   .star { width: 15px; height: 15px; }
   .sel-foot { flex-direction: column; align-items: stretch; gap: 8px; }
   .sel-dots { gap: 5px; justify-content: center; max-width: 170px; }
-  .sel-dot { width: 26px; height: 26px; font-size: 12px; }
+  .menu .sel-dot { width: 33px; height: 33px; font-size: 15px; }
+  .menu .sel-dots { gap: 9px; }
   .race-btn { justify-content: center; padding: 12px 18px; font-size: 22px; }
   .race-btn svg { width: 24px; height: 24px; }
   .race-btn kbd { display: none; }
   .round-btn { width: 42px; height: 42px; }
+}
+
+/* ---- reference look: gold title, gold-rimmed card, bigger dark number dots */
+.select-head h1 {
+  color: transparent;
+  background: linear-gradient(180deg, #fff6c4 0%, #ffd84a 40%, #f6a414 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-stroke: 0;
+  filter: drop-shadow(0 0 0 #123a7a) drop-shadow(2px 0 0 #123a7a) drop-shadow(-2px 0 0 #123a7a) drop-shadow(0 2px 0 #123a7a) drop-shadow(0 -2px 0 #123a7a) drop-shadow(0 5px 0 #0b2554) drop-shadow(0 10px 18px rgba(0, 30, 80, 0.4));
+  text-shadow: none;
+  font-size: clamp(34px, 4.6vw, 60px);
+}
+.select-head .sh-count { display: none; }
+.sel-card { box-shadow: 0 0 0 4px #ffd35a, 0 0 0 6px #a8650c, 0 8px 0 #0c233d, 0 20px 45px rgba(8, 22, 51, 0.45), inset 0 3px 0 rgba(255, 255, 255, 0.35); }
+.sel-card::before { display: none; }
+.f-num { border-radius: 14px; box-shadow: 0 0 0 3px #fff, 0 0 0 5px rgba(0, 0, 0, 0.25), 0 4px 0 rgba(0, 0, 0, 0.35); }
+.sel-dot {
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+  background: radial-gradient(circle at 50% 35%, #2c4f86, #142b55 70%);
+  box-shadow: inset 0 0 0 3px var(--c), 0 0 0 2px rgba(0, 0, 0, 0.35), 0 3px 0 rgba(0, 20, 60, 0.5);
+}
+.sel-dot.on {
+  transform: scale(1.22);
+  color: #1b2f55;
+  background: radial-gradient(circle at 50% 35%, #fff, #e8eef8 70%);
+  box-shadow: 0 0 0 3px var(--gold), 0 0 18px rgba(255, 197, 58, 0.85), 0 3px 0 rgba(0, 20, 60, 0.5);
+}
+.slide-btn {
+  width: 84px;
+  height: 84px;
+  background: radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.05) 62%), linear-gradient(180deg, #4d8fe0, #1f56b0);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.9), 0 6px 0 rgba(0, 30, 80, 0.5), 0 12px 28px rgba(0, 30, 80, 0.4);
+}
+@media (max-width: 720px) {
+  .sel-dot { width: 32px; height: 32px; font-size: 15px; }
+  .slide-btn { width: 56px; height: 56px; }
+}
+
+/* ---- shine: a light sweep over the title, the card and the Race button; the chosen dot glows */
+.select-head h1 {
+  background:
+    linear-gradient(105deg, transparent 0 44%, rgba(255, 255, 255, 0.95) 49%, rgba(255, 255, 255, 0.95) 51%, transparent 56% 100%),
+    linear-gradient(180deg, #fff6c4 0%, #ffd84a 40%, #f6a414 100%);
+  background-size: 300% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: sel-shine-text 5s ease-in-out infinite;
+}
+@keyframes sel-shine-text {
+  0%, 58% { background-position: 90% 0, 0 0; }
+  100% { background-position: 5% 0, 0 0; }
+}
+.race-btn { overflow: hidden; justify-content: center; }
+.race-btn.is-loading { gap: 7px; padding-inline: 14px; font-size: 22px; }
+.race-btn.is-loading svg { width: 24px; height: 24px; }
+#race-percent { font-size: .84em; font-variant-numeric: tabular-nums; }
+.race-btn:not(.is-loading) :is(#race-percent, .race-track) { display: none; }
+.race-track {
+  position: absolute; inset-inline: 12%; bottom: 6px; height: 4px;
+  background: rgb(83 46 0 / 22%); border-radius: 4px; overflow: hidden;
+}
+.race-track::before {
+  content: ''; display: block; width: var(--progress); height: 100%;
+  background: var(--gold-ink); border-radius: inherit; transition: width .18s ease;
+}
+@media (min-width: 721px) {
+  .race-btn { min-width: 204px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .race-btn { min-width: 154px; }
+  .race-btn.is-loading { padding-inline: 7px; gap: 5px; font-size: 18px; }
+  .race-btn.is-loading svg { width: 19px; height: 19px; }
+  .race-track { bottom: 4px; height: 3px; }
+}
+.sel-card::after,
+.race-btn::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.16) 42%, rgba(255, 255, 255, 0.3) 50%, rgba(255, 255, 255, 0.16) 58%, transparent);
+  transform: translateX(-160%) skewX(-18deg);
+  animation: sel-sweep 5s ease-in-out infinite;
+  pointer-events: none;
+}
+.race-btn::after {
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.85) 50%, transparent);
+  animation-duration: 3.4s;
+}
+@keyframes sel-sweep {
+  0%, 60% { transform: translateX(-160%) skewX(-18deg); }
+  100% { transform: translateX(420%) skewX(-18deg); }
+}
+.sel-dot.on { animation: sel-dot-glow 1.6s ease-in-out infinite; }
+@keyframes sel-dot-glow {
+  0%, 100% { box-shadow: 0 0 0 3px var(--gold), 0 0 14px rgba(255, 197, 58, 0.7), 0 3px 0 rgba(0, 20, 60, 0.5); }
+  50% { box-shadow: 0 0 0 3px var(--gold), 0 0 26px 5px rgba(255, 214, 96, 1), 0 3px 0 rgba(0, 20, 60, 0.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-head h1, .sel-card::after, .race-btn::after, .sel-dot.on { animation: none; }
+}
+
+/* The cards and distance selector work even before the camel mesh arrives. */
+.lineup-wait { display: none; }
+.awaiting-lineup .menu, .awaiting-lineup .lobby {
+  background: linear-gradient(#246abb, #82caff 42%, #faddab 59%, #b36a42 73%, #553d45);
+}
+.awaiting-lineup .lineup-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding-bottom: 15vh;
+  font-size: clamp(14px, 2vh, 22px);
+  font-weight: 700;
+  text-shadow: var(--shadow-text);
+  pointer-events: none;
+}
+.lineup-wait svg { width: clamp(48px, 12vh, 104px); filter: drop-shadow(0 3px 3px #19558c59); }
+@media (max-height: 520px) {
+  .lineup-wait svg { display: none; }
+  .awaiting-lineup .lineup-wait { padding-bottom: 20vh; }
+}
+
+@media (max-width: 760px) and (max-height: 520px) and (orientation: landscape) {
+  .menu .dp-label { display: none; }
+  .menu .dist-pill { padding: 4px; }
+  .menu .seg button { padding-inline: 8px; }
+  .menu .select-head { padding-inline: 6px; }
+}
+@media (max-width: 560px) and (max-height: 520px) and (orientation: landscape) {
+  .menu .select-head { display: none; }
+}
+
+@media (max-width: 500px) {
+  .menu-top .dp-label { display: none; }
+  .menu-top .dist-pill { padding: 4px; }
+  .menu-top .seg button { padding-inline: clamp(5px, 2vw, 10px); font-size: clamp(12px, 3.6vw, 15px); }
+  .menu-top-right { gap: 9px; }
+  .menu .select-head h1 { font-size: min(8vw, 34px); }
+  .menu .sel-dots { gap: min(2vw, 8px); }
+  .menu .sel-dot { width: min(8vw, 32px); height: min(8vw, 32px); }
 }

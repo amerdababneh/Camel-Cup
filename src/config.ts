@@ -18,6 +18,8 @@ export const TRACK = {
 export const RACE = {
   distances: [800, 1200, 2000],
   defaultDistance: 1200,
+  /** The practice run (Home): a short course, ridden all the way to the finish line. */
+  practiceDistance: 400,
   fieldSize: 8,
   firstLane: 1.65, // lateral offset of post 1 from the left rail (the field sits centred on the track)
   laneWidth: 2.1,

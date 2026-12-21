@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Group, Vector3 } from 'three';
 
 export interface CamelLook {
   number: number;
@@ -14,6 +14,11 @@ export interface CamelView {
   readonly nose: number;
   /** Height of the top of the robot jockey, for the "you" marker. */
   readonly markerHeight: number;
+  /**
+   * Where the hooves are, in the camel's own space (root), with y = height above the sand; updated by
+   * `update`. Empty when the visual has no feet to track. Used for the contact shadows.
+   */
+  readonly feet: readonly Vector3[];
   /** Advance animation. `effort` 0..1 drives the robot jockey's whip. Returns feet that struck the ground. */
   update(dt: number, speed: number, effort: number): number;
   /** Reaction to the owner's horn. */

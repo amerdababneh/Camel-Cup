@@ -1,5 +1,6 @@
+import type { Terrain } from './surfaces';
 import { fbm3, ridged3 } from '../util/noise';
-import { BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 
 /**
  * Far mountain ranges around the course: long ridgelines with peaks and saddles, gullied flanks, level sandstone
@@ -23,7 +24,7 @@ function rng(seed: number) {
  * A unit mountain range (footprint 1 × 1, height up to 1): a ridgeline that wanders along its length with peaks
  * and saddles on it, slopes falling away on both sides, gullies cut down the flanks and tapered ends.
  */
-function range(seed: number, nx = 96, nz = 34): BufferGeometry {
+function range(seed: number, nx = 96, nz = 34) {
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
@@ -52,12 +53,11 @@ function range(seed: number, nx = 96, nz = 34): BufferGeometry {
       }
     }
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  return { pos: new Float32Array(pos), col: new Float32Array(col), idx: new Uint16Array(idx) };
+}
+
+export function rangeModels() {
+  return [1.3, 4.7, 8.1, 12.9, 17.3].map(seed => range(seed));
 }
 
 function smooth(e0: number, e1: number, x: number) {
@@ -103,9 +103,16 @@ function sandstone(): MeshStandardMaterial {
 }
 
 /** Instanced ranges beside the course and past both ends. `count` scales with the quality tier. */
-export function farRanges(count = 1): InstancedMesh[] {
+export function farRanges(models: Terrain['ranges'], count = 1): InstancedMesh[] {
   const rand = rng(392);
-  const geos = [range(1.3), range(4.7), range(8.1), range(12.9), range(17.3)];
+  const geos = models.map(({ pos, col, idx }) => {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(pos, 3));
+    geo.setAttribute('color', new BufferAttribute(col, 3));
+    geo.setIndex(new BufferAttribute(idx, 1));
+    geo.computeVertexNormals();
+    return geo;
+  });
   const mat = sandstone();
   const tints = ['#c98a5c', '#b9774e', '#d39a6a', '#a86a47', '#c4835a'];
   type P = { x: number; z: number; len: number; dep: number; h: number; yaw: number; tint: string };

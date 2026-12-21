@@ -217,6 +217,12 @@
   .c-modes { gap: 10px; }
 }
 
+@media (max-width: 355px) {
+  .steer-btn { width: 52px; height: 52px; }
+  .mode-btn { width: 72px; height: 72px; font-size: 15px; }
+  .mode-btn.sprint { width: 82px; height: 82px; font-size: 16px; }
+}
+
 /* phones held sideways: everything pulled to the edges */
 @media (max-height: 520px) and (orientation: landscape) {
   .hud-tl { gap: 6px; }
@@ -259,3 +265,167 @@
 @media (hover: hover) and (pointer: fine) {
   .c-steer { display: none; }
 }
+
+/* ---- two-finger controls: the race view is the touch area (the buttons go) */
+.swipe-zone { display: none; }
+.controls.fingers .swipe-zone {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: calc(var(--gutter) + 96px); /* below the position, stamina bar and pause */
+  bottom: 0;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.controls.fingers .c-modes, .controls.fingers .c-steer { display: none; }
+.sz-half { position: relative; }
+.sz-half::after { content: ''; position: absolute; inset: 0; opacity: 0; }
+.sz-half.left::after { background: radial-gradient(ellipse at 30% 70%, var(--c-flash, rgba(255, 210, 80, 0.35)), transparent 60%); }
+.sz-half.right::after { background: radial-gradient(ellipse at 70% 70%, var(--c-flash, rgba(255, 210, 80, 0.35)), transparent 60%); }
+.sz-half.hit::after { animation: sz-flash 0.35s ease-out; }
+.sz-half.miss { --c-flash: rgba(255, 110, 90, 0.35); }
+.sz-half.miss::after { animation: sz-flash 0.35s ease-out; }
+.sz-half.tap { --c-flash: rgba(90, 170, 255, 0.35); }
+.sz-half.tap::after { animation: sz-flash 0.35s ease-out; }
+@keyframes sz-flash { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---- practice run: a card at the top with the step, its progress and Skip */
+.practice {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--gutter) + 96px);
+  translate: -50% 0;
+  width: min(560px, calc(100vw - 2 * var(--gutter)));
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 20px 14px;
+  border-radius: 22px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 0, rgba(35, 127, 159, 0.95), rgba(18, 47, 83, 0.95));
+  box-shadow: 0 0 0 4px #ffd35a, 0 7px 0 #0c233d, 0 18px 40px rgba(8, 22, 51, 0.4);
+  pointer-events: auto;
+  animation: fade-in 0.3s ease both;
+  z-index: 5;
+}
+.pt-kicker { font: 800 14px/1 var(--font); letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-hi); }
+.pt-step { margin: 0; font: 800 clamp(20px, 2.6vw, 28px)/1.2 var(--font); color: #fff; text-shadow: var(--shadow-text); }
+.pt-sub { margin: 0; font: 600 15px/1.3 var(--font); color: var(--muted); }
+.pt-dots { display: flex; gap: 8px; }
+.pt-dots i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.pt-dots i.on { background: var(--gold); box-shadow: 0 0 10px rgba(255, 197, 58, 0.8); }
+.pt-meter { width: 70%; height: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
+.pt-meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--gold-hi)); transition: width 0.2s; }
+.pt-skip { padding: 6px 18px; border: 0; border-radius: 99px; font: 800 14px var(--font); text-transform: uppercase; color: #fff; background: rgba(0, 0, 0, 0.3); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3); cursor: pointer; }
+.practice.done .pt-step { color: var(--gold-hi); }
+
+/* ---- practice run: on-screen instructions over the race view (they never block a finger) */
+.pt-demo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14%;
+  height: 34%;
+  pointer-events: none;
+  z-index: 4;
+}
+.pd-fingers { position: absolute; inset: 0; }
+.pd-lane { position: absolute; top: 0; bottom: 0; width: 120px; translate: -50% 0; }
+.pd-lane.l { left: 30%; }
+.pd-lane.r { left: 70%; }
+.pd-lane.c { left: 50%; width: 260px; }
+.pd-tip {
+  position: absolute;
+  left: 50%;
+  top: 10%;
+  width: 62px;
+  height: 62px;
+  margin-left: -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 34%, rgba(255, 255, 255, 0.35) 36% 100%);
+  box-shadow: 0 0 0 3px rgba(255, 211, 90, 0.9), 0 6px 18px rgba(0, 20, 60, 0.45);
+}
+/* run: each fingertip swipes down in turn, leaving a trail */
+.pd-fingers.run .pd-tip { animation: pd-swipe 1.1s cubic-bezier(0.5, 0, 0.6, 1) infinite; }
+.pd-fingers.run .pd-lane.r .pd-tip { animation-delay: 0.55s; }
+.pd-fingers.run .pd-tip b {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 14px;
+  height: 0;
+  margin-left: -7px;
+  border-radius: 7px;
+  background: linear-gradient(0deg, rgba(255, 211, 90, 0.8), rgba(255, 211, 90, 0));
+  animation: pd-trail 1.1s cubic-bezier(0.5, 0, 0.6, 1) infinite;
+}
+.pd-fingers.run .pd-lane.r .pd-tip b { animation-delay: 0.55s; }
+@keyframes pd-swipe {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: 1; }
+  55% { transform: translateY(150%); opacity: 1; }
+  70%, 100% { transform: translateY(170%); opacity: 0; }
+}
+@keyframes pd-trail {
+  0%, 10% { height: 0; }
+  55% { height: 130px; }
+  70%, 100% { height: 150px; opacity: 0; }
+}
+/* pace: fingertips tap in turn, with a ripple */
+.pd-fingers.tap .r .pd-tip, .pd-fingers.tap .r .pd-tip b { animation-delay: .6s; }
+.pd-fingers.tap .pd-tip { top: 40%; animation: pd-tap 1.2s ease-out infinite; }
+.pd-fingers.tap .pd-tip b { position: absolute; inset: -3px; border-radius: 50%; border: 3px solid rgba(255, 211, 90, 0.9); animation: pd-ripple 1.2s ease-out infinite; }
+@keyframes pd-tap {
+  0%, 100% { transform: scale(1); }
+  12% { transform: scale(0.8); }
+  30% { transform: scale(1); }
+}
+@keyframes pd-ripple {
+  0%, 10% { transform: scale(1); opacity: 0; }
+  14% { opacity: 1; }
+  60%, 100% { transform: scale(2.1); opacity: 0; }
+}
+/* drift: one fingertip swipes sideways, left then right */
+.pd-fingers.drift .pd-tip { top: 40%; animation: pd-drift 2s ease-in-out infinite; }
+@keyframes pd-drift {
+  0%, 100% { transform: translateX(-70px); }
+  50% { transform: translateX(70px); }
+}
+/* keys: the keys to press */
+.pt-keys:empty { display: none; }
+.pd-keys { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0 8px; }
+.pd-keys kbd {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  height: 52px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font: 800 26px/1 var(--font);
+  color: #1b2f55;
+  background: linear-gradient(180deg, #ffffff, #dfe7f3);
+  box-shadow: 0 6px 0 #8fa3c2, 0 10px 20px rgba(0, 20, 60, 0.4);
+  animation: pd-key 1.2s ease-in-out infinite;
+}
+.pd-keys span { font: 800 18px var(--font); color: #fff; text-shadow: var(--shadow-text); text-transform: uppercase; }
+@keyframes pd-key {
+  0%, 100% { transform: translateY(0); box-shadow: 0 6px 0 #8fa3c2, 0 10px 20px rgba(0, 20, 60, 0.4); }
+  20% { transform: translateY(5px); box-shadow: 0 1px 0 #8fa3c2, 0 4px 10px rgba(0, 20, 60, 0.4); }
+  40% { transform: translateY(0); }
+}
+/* the real buttons of the current step pulse gold */
+#touch[data-coach='run'] .mode-btn.sprint,
+#touch[data-coach='pace'] .mode-btn.pace,
+#touch[data-coach='drift'] .steer-btn { animation: coach-pulse 1.1s ease-in-out infinite; }
+@keyframes coach-pulse {
+  0%, 100% { filter: none; outline: 0 solid rgba(255, 211, 90, 0); }
+  50% { filter: brightness(1.2); outline: 6px solid rgba(255, 211, 90, 0.85); outline-offset: 4px; }
+}
+@media (max-width: 720px) {
+  .pd-tip { width: 50px; height: 50px; margin-left: -25px; }
+  .pd-keys kbd { min-width: 44px; height: 44px; font-size: 22px; }
+}
+.practice.done .pt-skip { visibility: hidden; }

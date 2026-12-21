@@ -62,24 +62,6 @@ export interface FleetContext {
   excitement: number;
 }
 
-const PAINTS: [string, number][] = [
-  ['#f5f5f3', 0.46], ['#ece8df', 0.14], ['#c2c5c9', 0.1], ['#d2c0a2', 0.08], ['#17181a', 0.08], ['#5a5e63', 0.06], ['#6d1f23', 0.04], ['#23324a', 0.04],
-];
-function pickPaint(): Color {
-  let r = Math.random();
-  for (const [c, w] of PAINTS) {
-    if ((r -= w) <= 0) return new Color(c);
-  }
-  return new Color(PAINTS[0][0]);
-}
-function pickVariant(parked: boolean): VariantName {
-  const r = Math.random();
-  if (r < (parked ? 0.14 : 0.06)) return 'sedan';
-  if (r < (parked ? 0.4 : 0.26)) return 'suv';
-  if (r < (parked ? 0.62 : 0.44)) return 'patrol';
-  return r < (parked ? 0.92 : 0.7) ? 'pickup' : 'crew';
-}
-
 // ------------------------------------------------------------------ fleet
 
 const _m = new Matrix4();
@@ -112,7 +94,7 @@ export class CarFleet {
   private readonly wheelMesh: InstancedMesh;
   private readonly flags: InstancedMesh;
   private readonly flagTime = { value: 0 };
-  /** Supporters standing in the crew pickups' beds. */
+  /** Supporters standing in the pickups' beds. */
   private readonly riders: Crowd | null = null;
   private readonly riderLocal: Matrix4[] = [];
   private time = 0;
@@ -128,10 +110,13 @@ export class CarFleet {
 
     // decide every car's variant first so the instanced meshes can be sized exactly
     const plan: { v: VariantName; road: Road | null }[] = [];
-    plan.push({ v: (['suv', 'patrol', 'pickup'] as const)[(Math.random() * 3) | 0], road: this.roads.left }); // the player's own car
-    for (let i = 1; i < CARS.left; i++) plan.push({ v: pickVariant(false), road: this.roads.left });
-    for (let i = 0; i < CARS.right; i++) plan.push({ v: pickVariant(false), road: this.roads.right });
-    for (let i = 0; i < parkedCount; i++) plan.push({ v: pickVariant(true), road: null });
+    // Both roads and the car park share the same two white body styles.
+    for (const [road, count] of [[this.roads.left, CARS.left], [this.roads.right, CARS.right], [null, parkedCount]] as const) {
+      for (let i = 0; i < count; i++) {
+        const pickup = (i + (road === this.roads.right ? 1 : 0)) % 2 === 1;
+        plan.push({ v: pickup ? 'pickup' : 'suv', road });
+      }
+    }
 
     const counts = new Map<VariantName, number>();
     for (const p of plan) counts.set(p.v, (counts.get(p.v) ?? 0) + 1);
@@ -155,7 +140,7 @@ export class CarFleet {
     this.wheelMesh.frustumCulled = false;
     this.group.add(this.wheelMesh);
 
-    // flags (pickups fly the colours of the camel they follow) and supporters riding in the crew pickups
+    // flags (pickups fly the colours of the camel they follow) and supporters riding in the pickups
     const flagCount = plan.filter((p) => variants.get(p.v)!.flag).length;
     const flagMat = new MeshStandardMaterial({ roughness: 0.8, side: DoubleSide });
     flagMat.onBeforeCompile = (sh) => {
@@ -186,7 +171,7 @@ export class CarFleet {
         variant: variants.get(p.v)!,
         slot,
         wheelSlot: i * 4,
-        color: pickPaint(),
+        color: new Color('#fafaf8'),
         road: p.road,
         lane: 0,
         x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0,
@@ -205,7 +190,7 @@ export class CarFleet {
         car.flagSlot = flagSlot++;
         this.flags.setColorAt(car.flagSlot, new Color(CLOTH_COLORS[(Math.random() * CLOTH_COLORS.length) | 0][0]));
       }
-      if (people.length && v.riders.length && p.road) {
+      if (people.length && v.riders.length && p.road && slot % 2 === 1) {
         car.riderSlot = riderSpots.length;
         const n = 2 + ((Math.random() * 2) | 0);
         car.riderCount = n;

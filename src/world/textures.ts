@@ -1,13 +1,39 @@
 import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace } from 'three';
 import { arabicDigits } from '../util/format';
 
-type Ctx = CanvasRenderingContext2D;
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function paintSurface(w: number, h: number): Ctx {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const ctx = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    if (ctx) return ctx;
+  }
+  return makeCanvas(w, h)[1];
+}
 
 function makeCanvas(w: number, h = w): [HTMLCanvasElement, Ctx] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   return [c, c.getContext('2d', { willReadFrequently: true })!];
+}
+
+/** Use decoded tiles directly. Only procedural fallbacks need a canvas copy. */
+export function surfaceMap(image: ImageData | HTMLImageElement, normal = false, clampAcross = false) {
+  let source: HTMLCanvasElement | HTMLImageElement;
+  if (image instanceof ImageData) {
+    const [canvas, ctx] = makeCanvas(image.width, image.height);
+    ctx.putImageData(image, 0, 0);
+    source = canvas;
+  } else {
+    source = image;
+  }
+  const texture = new CanvasTexture(source);
+  if (!normal) texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = clampAcross ? ClampToEdgeWrapping : RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
 }
 
 function toTexture(c: HTMLCanvasElement, repeat = true): CanvasTexture {
@@ -50,13 +76,13 @@ function grain(g: Ctx, w: number, h: number, amount: number) {
     d[i + 1] += n;
     d[i + 2] += n;
   }
-  g.putImageData(img, 0, 0);
+  return img;
 }
 
 /** Open desert: red-orange sand with wind ripples. */
-export function sandTexture(): CanvasTexture {
+export function sandTexture(): ImageData {
   const S = 512;
-  const [c, g] = makeCanvas(S);
+  const g = paintSurface(S, S);
   g.fillStyle = '#c4865c';
   g.fillRect(0, 0, S, S);
   splats(g, S, S, 60, ['#b67650', '#d29a70', '#bf7c52'], 40, 120, 0.16);
@@ -82,8 +108,7 @@ export function sandTexture(): CanvasTexture {
   g.globalAlpha = 1;
   // soft fine sand: low contrast, so it doesn't speckle at a distance or up close
   splats(g, S, S, 2200, ['#b97d56', '#d3a07a', '#c38660', '#d8a882'], 0.8, 2.4, 0.22);
-  grain(g, S, S, 6);
-  return toTexture(c);
+  return grain(g, S, S, 6);
 }
 
 
@@ -163,7 +188,11 @@ function starPattern(g: Ctx, x0: number, y0: number, w: number, h: number, cell:
 export function bannerTexture(latin: string, arabic: string, bg: string): CanvasTexture {
   const [c, g] = makeCanvas(1024, 128);
   starPattern(g, 0, 0, 1024, 128, 32, bg, '#e9c46a', 0.35);
-  g.fillStyle = bg;
+  const panel = g.createLinearGradient(0, 14, 0, 114);
+  panel.addColorStop(0, latin === 'START' ? '#aa3930' : '#21735a');
+  panel.addColorStop(0.48, bg);
+  panel.addColorStop(1, latin === 'START' ? '#4d1324' : '#092e2b');
+  g.fillStyle = panel;
   g.fillRect(150, 14, 724, 100);
   g.strokeStyle = '#e9c46a';
   g.lineWidth = 4;
@@ -205,27 +234,14 @@ export function stripeTexture(): CanvasTexture {
 
 /** Value noise that tiles with the given integer period. */
 function tileNoise(x: number, y: number, period: number): number {
-  const h = (i: number, j: number) => {
-    const s = Math.sin((((i % period) + period) % period) * 127.1 + (((j % period) + period) % period) * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const u = x - xi;
-  const v = y - yi;
-  const fu = u * u * (3 - 2 * u);
-  const fv = v * v * (3 - 2 * v);
-  const a = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * fu;
-  const b = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * fu;
-  return a + (b - a) * fv;
+  return noise2(x, y, period, period);
 }
 
 /** Tangent-space normal map from a tileable height function over [0,1)². */
-function normalMap(S: number, height: (u: number, v: number) => number, strength: number): CanvasTexture {
+function normalMap(S: number, height: (u: number, v: number) => number, strength: number): ImageData {
   const hgt = new Float32Array(S * S);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) hgt[y * S + x] = height(x / S, y / S);
-  const [c, g] = makeCanvas(S);
-  const img = g.createImageData(S, S);
+  const img = new ImageData(S, S);
   const d = img.data;
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
@@ -247,15 +263,11 @@ function normalMap(S: number, height: (u: number, v: number) => number, strength
       d[k + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const tex = new CanvasTexture(c);
-  tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
+  return img;
 }
 
 /** Wind ripples with fine grain: catches the low sun on the open desert. */
-export function sandNormalTexture(): CanvasTexture {
+export function sandNormalTexture(): ImageData {
   return normalMap(
     512,
     (u, v) => {
@@ -271,20 +283,30 @@ export function sandNormalTexture(): CanvasTexture {
 
 // ---------------------------------------------------------------- racing surface and roads
 
-/** Value noise with separate integer periods across (x) and along (y). */
+// All tiles reuse the same lattice. Compute each sine once instead of six per sample.
+const lattice: Float64Array[] = [];
+function latticeValue(i: number, j: number) {
+  const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+function row(j: number) {
+  return lattice[j] ??= Float64Array.from({ length: 256 }, (_, i) => latticeValue(i, j));
+}
+
 function noise2(x: number, y: number, px: number, py: number): number {
-  const h = (i: number, j: number) => {
-    const s = Math.sin((((i % px) + px) % px) * 127.1 + (((j % py) + py) % py) * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const u = x - xi;
   const v = y - yi;
   const fu = u * u * (3 - 2 * u);
   const fv = v * v * (3 - 2 * v);
-  const a = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * fu;
-  const b = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * fu;
+  const x0 = ((xi % px) + px) % px;
+  const x1 = (x0 + 1) % px;
+  const y0 = ((yi % py) + py) % py;
+  const top = row(y0);
+  const bottom = row((y0 + 1) % py);
+  const a = top[x0] + (top[x1] - top[x0]) * fu;
+  const b = bottom[x0] + (bottom[x1] - bottom[x0]) * fu;
   return a + (b - a) * fv;
 }
 
@@ -311,9 +333,8 @@ function lineProfile(n: number, density: number, wMin: number, wMax: number): Fl
 }
 
 /** Relief → tangent-space normals (x across, y along; canvas y runs down while texture v runs up). */
-function reliefNormals(H: Float32Array, SX: number, SY: number, strength: number, aspect: number): CanvasTexture {
-  const [c, g] = makeCanvas(SX, SY);
-  const img = g.createImageData(SX, SY);
+function reliefNormals(H: Float32Array, SX: number, SY: number, strength: number, aspect: number): ImageData {
+  const img = new ImageData(SX, SY);
   const d = img.data;
   for (let y = 0; y < SY; y++) {
     for (let x = 0; x < SX; x++) {
@@ -335,11 +356,7 @@ function reliefNormals(H: Float32Array, SX: number, SY: number, strength: number
       d[k + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const tex = new CanvasTexture(c);
-  tex.wrapS = tex.wrapT = RepeatWrapping;
-  tex.anisotropy = 8;
-  return tex;
+  return img;
 }
 
 /**
@@ -349,7 +366,7 @@ function reliefNormals(H: Float32Array, SX: number, SY: number, strength: number
  * agree. Spans the surface width once (`widthM`, rails `railM` in from each edge) and repeats along the
  * course every `tileM` metres. Contrast stays low, so the surface is calm in motion instead of stripy.
  */
-export function trackTextures(widthM: number, tileM: number, railM: number, lanes: number[]): { map: CanvasTexture; normalMap: CanvasTexture } {
+export function trackTextures(widthM: number, tileM: number, railM: number, lanes: number[]): { map: ImageData; normalMap: ImageData } {
   const SX = 1024; // across the track
   const SY = 1024; // along one tile
   const pxX = SX / widthM; // pixels per metre
@@ -429,8 +446,7 @@ export function trackTextures(widthM: number, tileM: number, railM: number, lane
   for (let i = 0; i < 45; i++) stamp((railM + 0.6 + Math.random() * (widthM - 2 * railM - 1.2)) * pxX, Math.random() * SY, 0.11 * pxX, 0.15 * pxY, 0.1 + Math.random() * 0.1);
 
   // colour: pale groomed sand; packed and trodden sand darker, loose sand outside the rails a touch lighter
-  const [c, g] = makeCanvas(SX, SY);
-  const img = g.createImageData(SX, SY);
+  const img = new ImageData(SX, SY);
   const px = img.data;
   const base = [192, 142, 104];
   for (let y = 0; y < SY; y++) {
@@ -449,12 +465,7 @@ export function trackTextures(widthM: number, tileM: number, railM: number, lane
       px[k * 4 + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
-  const map = toTexture(c);
-  map.wrapS = ClampToEdgeWrapping;
-  const normalMap = reliefNormals(H, SX, SY, 2.4, pxY / pxX);
-  normalMap.wrapS = ClampToEdgeWrapping;
-  return { map, normalMap };
+  return { map: img, normalMap: reliefNormals(H, SX, SY, 2.4, pxY / pxX) };
 }
 
 /**
@@ -463,7 +474,7 @@ export function trackTextures(widthM: number, tileM: number, railM: number, lane
  * paths in each lane, a few repairs and sealed cracks, wind-blown sand drifting in from the edges, solid edge
  * lines and dashed lane lines (3 m dashes every 9 m, so `tileM` should be a multiple of 9).
  */
-export function roadTexture(widthM: number, shoulderM: number, lanes: number, tileM: number): CanvasTexture {
+export function roadTexture(widthM: number, shoulderM: number, lanes: number, tileM: number): ImageData {
   const SX = 1024;
   const SY = 1024;
   const pxX = SX / widthM;
@@ -479,8 +490,7 @@ export function roadTexture(widthM: number, shoulderM: number, lanes: number, ti
     const x0 = a0 + 0.6 + Math.random() * Math.max(0, a1 - a0 - 1.2 - w);
     return { x0, x1: x0 + w, y0: Math.random() * tileM, h: 1.2 + Math.random() * 4, shade: (Math.random() - 0.5) * 0.14 };
   });
-  const [c, g] = makeCanvas(SX, SY);
-  const img = g.createImageData(SX, SY);
+  const img = new ImageData(SX, SY);
   const d = img.data;
   for (let y = 0; y < SY; y++) {
     const v = y / SY;
@@ -535,6 +545,7 @@ export function roadTexture(widthM: number, shoulderM: number, lanes: number, ti
       d[k + 3] = 255;
     }
   }
+  const g = paintSurface(SX, SY);
   g.putImageData(img, 0, 0);
   // sealed cracks: thin dark meandering lines, drawn three times so they wrap along the road
   g.strokeStyle = 'rgba(38, 36, 34, 0.5)';
@@ -557,13 +568,11 @@ export function roadTexture(widthM: number, shoulderM: number, lanes: number, ti
       g.stroke();
     }
   }
-  const map = toTexture(c);
-  map.wrapS = ClampToEdgeWrapping;
-  return map;
+  return g.getImageData(0, 0, SX, SY);
 }
 
 /** Asphalt aggregate: fine grain with the odd proud stone. Tile it every couple of metres. */
-export function asphaltNormalTexture(): CanvasTexture {
+export function asphaltNormalTexture(): ImageData {
   return normalMap(
     512,
     (u, v) => tileNoise(u * 200, v * 200, 200) * 0.5 + Math.max(0, tileNoise(u * 96, v * 96, 96) - 0.55) * 1.4 + tileNoise(u * 28, v * 28, 28) * 0.2,

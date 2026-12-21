@@ -1,27 +1,34 @@
 import { Group, type PerspectiveCamera, Vector3 } from 'three';
-import { COURSE } from '../config';
+import { TRACK } from '../config';
 import type { CamelLook, CamelView } from '../camel/types';
 import type { CamelDef } from '../race/field';
-import { duneHeight } from '../world/terrain';
-
-/** Where the line-up stands: open desert just past the far end of the course, dunes beyond. */
-const ORIGIN = new Vector3(0, 0, COURSE.zMin - 95);
-/** Gap between camels along the line (metres). */
-const SPACING = 7.5;
-/** Each camel stands turned 45° to the camera: a three-quarter view of head, hump and flank. */
-const YAW = -Math.PI / 4;
-/** Camera relative to the selected camel, and the point it looks at. */
-const CAM_OFF = new Vector3(1.6, 2.3, 8.2);
-const LOOK_OFF = new Vector3(0.4, 1.35, 0);
+import { SelectFx } from './SelectFx';
 
 /**
- * The camel selection stage: every camel of the field standing in a row in the open desert,
- * each turned 45°, with the camera gliding along the line to whichever one is selected.
+ * Where the line-up stands: on the racing sand, out along the course, with the camera looking up the
+ * track towards the finish (rails, palms, flags and the venue behind the camel).
+ */
+const ORIGIN = new Vector3(0, 0.02, -210);
+/** The camels stand in a zig-zag up the track: either side of the centre, STEP metres apart along it. */
+const SIDE = TRACK.width * 0.2;
+const STEP = 8;
+/** Each camel stands turned 45° to the camera: a three-quarter view of head, hump and flank. */
+const YAW = (3 * Math.PI) / 4;
+/** Camera relative to the selected camel (behind it, down the track), and the point it looks at. */
+const CAM_OFF = new Vector3(-1.2, 2.7, -9.6);
+const LOOK_OFF = new Vector3(-0.3, 1.55, 0);
+
+/**
+ * The camel selection stage: every camel of the field standing in a zig-zag up the racing sand,
+ * each turned 45°, with the camera gliding along the line to whichever one is selected, and a golden
+ * ring, sparkles and a key light on the chosen one (see SelectFx).
  */
 export class Showcase {
   readonly group = new Group();
   /** What the camera looks at: the shadow box and crowd heads follow it. */
   readonly focus = new Vector3();
+  /** Key light, golden ring and sparkles on the chosen camel. Its light must be added to the scene root. */
+  readonly fx = new SelectFx();
   private views: CamelView[] = [];
   private spots: Vector3[] = [];
   private index = 0;
@@ -35,6 +42,7 @@ export class Showcase {
 
   constructor(private readonly makeCamel: (look: CamelLook) => CamelView) {
     this.group.visible = false;
+    this.group.add(this.fx.group);
   }
 
   /** Where the line-up's camels stand, for Low quality's blob shadows. */
@@ -44,6 +52,11 @@ export class Showcase {
 
   static readonly YAW = YAW;
 
+  /** The line-up's camels, for their contact shadows. */
+  get camels(): readonly CamelView[] {
+    return this.views;
+  }
+
   /** Build the line-up for a new field (disposes the previous camels). */
   setField(field: CamelDef[]) {
     for (const v of this.views) {
@@ -51,12 +64,14 @@ export class Showcase {
       v.dispose();
     }
     this.group.clear();
+    this.group.add(this.fx.group);
     this.views = [];
     this.spots = [];
     field.forEach((d, i) => {
-      const x = ORIGIN.x + (i - (field.length - 1) / 2) * SPACING;
-      const z = ORIGIN.z + Math.sin(i * 1.7) * 0.6; // not a ruler-straight line
-      const p = new Vector3(x, duneHeight(x, z), z);
+      // No. 1 furthest up the track; each next one STEP nearer, on the other side of the centre, so the
+      // camel after the selected one stands beside it in the shot
+      const k = i - (field.length - 1) / 2;
+      const p = new Vector3(ORIGIN.x + (i % 2 ? -SIDE : SIDE), ORIGIN.y, ORIGIN.z - k * STEP);
       const v = this.makeCamel(d.look);
       v.root.position.copy(p);
       v.root.rotation.y = YAW;
@@ -69,17 +84,20 @@ export class Showcase {
 
   /** Select a camel; the camera glides there over the next second. */
   select(i: number, snap = false) {
+    const prev = this.index;
     this.index = Math.max(0, Math.min(this.views.length - 1, i));
     if (snap) this.snapped = false;
+    if (this.index !== prev) this.fx.changed();
   }
 
   show(on: boolean) {
     this.group.visible = on;
+    this.fx.show(on);
     if (on) this.snapped = false;
   }
 
-  /** Idle animation and the camera move. Call only while the selection screen is up. */
-  update(dt: number, camera: PerspectiveCamera) {
+  /** Idle animation, the camera move and the chosen camel's shine. Call only while the selection screen is up. */
+  update(dt: number, camera: PerspectiveCamera, heightPx: number) {
     this.time += dt;
     for (const v of this.views) v.update(dt, 0, 0);
     const p = this.spots[this.index];
@@ -89,6 +107,7 @@ export class Showcase {
     // narrow (portrait) screens need the camera further back to fit head to hooves
     const back = Math.min(1.9, Math.max(1, 1.25 / camera.aspect));
     this.wantPos.copy(CAM_OFF).multiplyScalar(back).add(p);
+    this.wantPos.x -= p.x * 0.55; // towards the middle of the track, so both rails are in the shot
     this.wantPos.x += drift;
     this.wantPos.y += Math.sin(this.time * 0.31) * 0.12;
     this.wantLook.copy(p).add(LOOK_OFF);
@@ -99,17 +118,19 @@ export class Showcase {
     }
     // critically-damped glide: quick to leave, soft to arrive; it lifts a little while travelling
     const k = 1 - Math.exp(-4.2 * dt);
-    const travel = Math.min(1, Math.abs(this.wantPos.x - this.camPos.x) / SPACING);
+    const travel = Math.min(1, this.wantPos.distanceTo(this.camPos) / STEP);
     this.camPos.lerp(this.wantPos, k);
     this.look.lerp(this.wantLook, 1 - Math.exp(-5.5 * dt));
     camera.position.copy(this.camPos);
     camera.position.y += travel * 0.9;
-    camera.position.z += travel * 1.6;
+    camera.position.z -= travel * 1.6;
     if (camera.fov !== 38) {
       camera.fov = 38;
       camera.updateProjectionMatrix();
     }
     camera.lookAt(this.look);
+    camera.updateMatrixWorld();
     this.focus.copy(p);
+    this.fx.update(dt, this.views[this.index], camera, heightPx);
   }
 }
