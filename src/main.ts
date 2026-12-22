@@ -9,7 +9,7 @@ if (new URLSearchParams(location.search).has('join')) {
   for (const event of ['gesturestart', 'gesturechange']) {
     document.addEventListener(event, e => e.preventDefault(), { passive: false });
   }
-  // a phone opened the race screen's QR code (?join=1234): the controller only, no 3D
+  // a phone opened the race screen's QR code (?join=1234): a rider's page, which loads the 3D race behind it
   void import('./pad/Pad').then(({ Pad }) => new Pad(ui));
 } else {
   void import('./boot').then(({ boot }) => boot(ui));

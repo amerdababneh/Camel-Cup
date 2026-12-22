@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_rimal_lead1",
+  "start": 0.182,
+  "end": 3.838
+ },
+ {
+  "id": "n_rimal_lead2",
+  "start": 3.945,
+  "end": 7.465
+ },
+ {
+  "id": "n_rimal_second1",
+  "start": 7.545,
+  "end": 11.305
+ },
+ {
+  "id": "n_rimal_second2",
+  "start": 11.545,
+  "end": 14.745
+ },
+ {
+  "id": "n_rimal_third",
+  "start": 15.299,
+  "end": 18.238
+ },
+ {
+  "id": "n_rimal_move",
+  "start": 18.345,
+  "end": 21.065
+ },
+ {
+  "id": "n_rimal_tired",
+  "start": 21.145,
+  "end": 24.265,
+  "held": true
+ },
+ {
+  "id": "n_rimal_duel",
+  "start": 24.505,
+  "end": 27.705
+ },
+ {
+  "id": "n_rimal_own",
+  "start": 28.206,
+  "end": 31.088
+ },
+ {
+  "id": "n_rimal_win",
+  "start": 31.168,
+  "end": 36.208
+ }
+]

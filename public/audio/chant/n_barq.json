@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_barq_lead1",
+  "start": 0.183,
+  "end": 3.623
+ },
+ {
+  "id": "n_barq_lead2",
+  "start": 3.703,
+  "end": 6.583
+ },
+ {
+  "id": "n_barq_second1",
+  "start": 6.903,
+  "end": 10.183
+ },
+ {
+  "id": "n_barq_second2",
+  "start": 10.343,
+  "end": 13.223
+ },
+ {
+  "id": "n_barq_third",
+  "start": 13.869,
+  "end": 16.455
+ },
+ {
+  "id": "n_barq_move",
+  "start": 16.562,
+  "end": 18.802
+ },
+ {
+  "id": "n_barq_tired",
+  "start": 18.962,
+  "end": 21.629,
+  "held": true
+ },
+ {
+  "id": "n_barq_duel",
+  "start": 21.682,
+  "end": 24.482
+ },
+ {
+  "id": "n_barq_own",
+  "start": 26.099,
+  "end": 28.099
+ },
+ {
+  "id": "n_barq_win",
+  "start": 28.312,
+  "end": 32.419
+ }
+]

@@ -17,7 +17,7 @@ import {
 } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { axisInParent, findSkinnedMesh, transferSkinWeights } from '../assets/skinning';
-import { cached } from '../assets/generatedCache';
+import { prebaked } from '../assets/generatedCache';
 import { MODELS } from '../assets/manifest';
 import { averageColor } from '../util/image';
 
@@ -259,9 +259,9 @@ export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
   const zFront = shoulder.z - 0.055;
   const zBack = hip.z + 0.035;
   // Only the rest-pose fit is shared. Each runner still binds its own skeleton and silks.
-  const fitVersion = JSON.stringify([1, MODELS.camel.url, mesh.geometry.attributes.position.count,
-    BL_NU, BL_NV, COAT_TUCK, zFront, zBack, humpY, mesh.matrixWorld.elements]);
-  const fitted = await cached('blanket', fitVersion, async () => {
+  const fit3 = [zFront, zBack, humpY, ...mesh.matrixWorld.elements].map((v) => Math.round(v * 1000) / 1000 + 0);
+  const fitVersion = JSON.stringify([2, MODELS.camel.bytes, mesh.geometry.attributes.position.count, BL_NU, BL_NV, COAT_TUCK, fit3]);
+  const fitted = await prebaked('blanket', fitVersion, async () => {
     const tri = bodyTriangles(mesh);
     const geometry = drapeBlanket(hit, widthField(tri, box), zFront, zBack, humpY);
     coatTuck(mesh, geometry, zFront, zBack);

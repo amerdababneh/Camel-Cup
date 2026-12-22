@@ -1,3 +1,4 @@
+import { NeonTrail } from './NeonTrail';
 import { RunRhythm, type Side } from '../pad/RunRhythm';
 
 /** How long one sideways swipe drifts the camel (ms). */
@@ -8,8 +9,8 @@ export type Gesture = 'hit' | 'miss' | 'tap' | 'drift';
 
 /**
  * The two-finger ride on a touch area: swipe down with the left and right finger in turn to run (faster
- * strokes, faster camel), tap to pace, swipe sideways to drift. Used by the phone controller and by the
- * race screen on touch devices.
+ * strokes, faster camel), tap to pace, swipe sideways to drift. The controls of the race screen on touch
+ * devices.
  */
 export class TwoFinger {
   readonly rhythm = new RunRhythm();
@@ -18,28 +19,12 @@ export class TwoFinger {
   private driftDir = 0;
   private driftUntil = 0;
 
-  private readonly touches = new Map<number, { x: number; y: number; t: number; side: Side; done: boolean; dotX: number; dotY: number }>();
-  private readonly dots: HTMLElement[] = [];
-  private nextDot = 0;
-
-  /** Recycle a small number of dots even on high refresh rate touch screens. */
-  private mark(x: number, y: number) {
-    const i = this.nextDot++ % 24;
-    let dot = this.dots[i];
-    if (!dot) {
-      dot = this.dots[i] = document.createElement('i');
-      dot.style.cssText = 'position:absolute;pointer-events:none;z-index:3;width:12px;height:12px;border-radius:50%;background:#fff6ce;box-shadow:0 0 0 2px #ffbd38,0 1px 7px #70440099;opacity:0';
-      this.zone.append(dot);
-    }
-    const rect = this.zone.getBoundingClientRect();
-    dot.style.left = x - rect.left - 6 + 'px';
-    dot.style.top = y - rect.top - 6 + 'px';
-    dot.getAnimations().forEach(a => a.cancel());
-    dot.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.3)' }], 360);
-  }
+  private readonly touches = new Map<number, { x: number; y: number; t: number; side: Side; done: boolean }>();
+  private readonly trail: NeonTrail;
 
   constructor(private readonly zone: HTMLElement) {
     const touches = this.touches;
+    this.trail = new NeonTrail(zone);
     window.addEventListener('blur', () => this.reset());
     const sideOf = (x: number): Side => {
       const r = zone.getBoundingClientRect();
@@ -52,17 +37,15 @@ export class TwoFinger {
       } catch {
         /* pointer already gone */
       }
-      this.mark(e.clientX, e.clientY);
-      touches.set(e.pointerId, { dotX: e.clientX, dotY: e.clientY, x: e.clientX, y: e.clientY, t: performance.now(), side: sideOf(e.clientX), done: false });
+      this.trail.start(e.pointerId, e.clientX, e.clientY);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), side: sideOf(e.clientX), done: false });
     });
     zone.addEventListener('pointermove', (e) => {
       const p = touches.get(e.pointerId);
       if (!p) return;
-      if (Math.hypot(e.clientX - p.dotX, e.clientY - p.dotY) >= 14) {
-        p.dotX = e.clientX;
-        p.dotY = e.clientY;
-        this.mark(p.dotX, p.dotY);
-      }
+      // every point the finger passed since the last frame, so the line stays smooth on a slow phone
+      for (const c of e.getCoalescedEvents?.() ?? []) this.trail.move(e.pointerId, c.clientX, c.clientY);
+      this.trail.move(e.pointerId, e.clientX, e.clientY);
       if (p.done) return;
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
@@ -80,6 +63,7 @@ export class TwoFinger {
     const end = (e: PointerEvent) => {
       const p = touches.get(e.pointerId);
       touches.delete(e.pointerId);
+      this.trail.end(e.pointerId);
       if (!p || p.done || e.type === 'pointercancel') return;
       const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
       if (moved < 16 && performance.now() - p.t < 350) {
@@ -104,6 +88,7 @@ export class TwoFinger {
   /** Back to idle, no drift (a new race, or the controls switched). */
   reset() {
     this.touches.clear();
+    this.trail.clear();
     this.rhythm.reset();
     this.driftUntil = 0;
   }

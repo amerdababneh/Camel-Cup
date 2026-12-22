@@ -28,6 +28,8 @@ export function boot(ui: HTMLElement) {
     play: () => choose('play'), host: () => choose('host'),
     practice: () => choose('practice'), settings: () => choose('settings'),
   });
+  // two seconds in, a fact about camels, unless the player has opened something by then
+  setTimeout(() => hud.home.isIdle && !hud.settings.isOpen && hud.home.trivia.show(), 2000);
 
   void import('./Game').then(({ Game }) => {
     const game = new Game(document.getElementById('app')!, hud, settings, audio);

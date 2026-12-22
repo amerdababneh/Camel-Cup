@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_lulwa_lead1",
+  "start": 0.183,
+  "end": 3.863
+ },
+ {
+  "id": "n_lulwa_lead2",
+  "start": 4.183,
+  "end": 7.89
+ },
+ {
+  "id": "n_lulwa_second1",
+  "start": 8.103,
+  "end": 12.103
+ },
+ {
+  "id": "n_lulwa_second2",
+  "start": 12.343,
+  "end": 15.543
+ },
+ {
+  "id": "n_lulwa_third",
+  "start": 16.166,
+  "end": 19.419
+ },
+ {
+  "id": "n_lulwa_move",
+  "start": 19.526,
+  "end": 22.513
+ },
+ {
+  "id": "n_lulwa_tired",
+  "start": 22.566,
+  "end": 26.113,
+  "held": true
+ },
+ {
+  "id": "n_lulwa_duel",
+  "start": 26.326,
+  "end": 29.766
+ },
+ {
+  "id": "n_lulwa_own",
+  "start": 30.232,
+  "end": 33.112
+ },
+ {
+  "id": "n_lulwa_win",
+  "start": 33.272,
+  "end": 38.952
+ }
+]

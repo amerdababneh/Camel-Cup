@@ -50,6 +50,8 @@ html, body {
   color: var(--text);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%; /* phones must not enlarge the text on their own: the buttons are sized for it */
+  text-size-adjust: 100%;
   user-select: none;
   -webkit-user-select: none;
 }

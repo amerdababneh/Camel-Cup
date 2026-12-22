@@ -1,3 +1,5 @@
+import type { CamelDef } from '../race/field';
+
 /**
  * Multiplayer messages between the race screen (host) and the riders' phones (guests).
  * Pure: no DOM, no PeerJS, so it can be tested on its own.
@@ -7,7 +9,7 @@
  * below is dropped. Turn ownership is by device token ↔ camel, never by what a message claims.
  */
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 /** Per-game room namespace on the PeerJS broker, so other Orbit games never meet these rooms. */
 export const NET_PREFIX = 'orbit-camel-';
 /** Phones the host accepts: one per camel. */
@@ -17,6 +19,8 @@ export const MAX_BYTES = 4096;
 
 export type RideMode = 'pace' | 'sprint';
 export type HostPhase = 'lobby' | 'race' | 'results';
+/** Where a race is: the camera's sweep of the start line, 3-2-1, and the run itself. */
+export type RacePhase = 'intro' | 'countdown' | 'running';
 
 // ---------------------------------------------------------------- guest → host
 
@@ -25,6 +29,7 @@ export type GuestMsg =
   | { t: 'pick'; post: number } // 1..8, 0 = give the camel back
   | { t: 'name'; name: string }
   | { t: 'start' } // the captain (first phone) starts the race
+  | { t: 'ready' } // the race has loaded on this phone
   | { t: 'in'; mode: RideMode | null; drive: number; steer: -1 | 0 | 1 }
   | { t: 'ping'; at: number }
   | { t: 'leaving' };
@@ -49,6 +54,8 @@ export interface SeatView {
   rider: string | null;
   /** The rider's phone is connected right now. */
   online: boolean;
+  /** The race has loaded on the rider's phone. */
+  ready: boolean;
 }
 
 export interface LobbyMsg {
@@ -59,26 +66,49 @@ export interface LobbyMsg {
   /** This phone's camel, 0 = none picked yet. */
   you: number;
   captain: boolean;
+  /** Start has been pressed: the race begins once it has loaded on every rider's phone. */
+  waiting: boolean;
 }
 
-/** Sent to each rider about 10 times a second during the start and the race. */
-export interface TickMsg {
-  t: 'tick';
-  /** 3, 2, 1 before the off; 0 once they're running. */
-  count: number;
-  place: number;
-  of: number;
-  /** metres to the line (0 once past it) */
-  toGo: number;
+/** The riders whose phones are still loading the race. */
+export const loadingRiders = (seats: SeatView[]): string[] => seats.flatMap((s) => (s.rider && s.online && !s.ready ? [s.rider] : []));
+
+/** A camel in the race, as every phone has to know it to show the race. */
+export interface CamelNow {
+  /** metres from the start line, and from the left rail */
+  dist: number;
+  lateral: number;
+  /** m/s */
+  speed: number;
+  effort: number;
   /** stamina 0..1 */
   energy: number;
-  spent: boolean;
   mode: RideMode | null;
-  /** km/h */
-  speed: number;
+  spent: boolean;
+  /** Ridden from a phone right now; otherwise the computer rides it. */
+  human: boolean;
   finished: boolean;
-  /** The computer is riding this camel (the phone was away). */
-  ai: boolean;
+  place: number;
+  finishTime: number;
+}
+
+/** A `CamelNow` as a short list (see `packCamel`): twenty of these messages a second go to every phone. */
+export type CamelState = [dist: number, lateral: number, speed: number, effort: number, energy: number, flags: number, place: number, finishTime: number];
+
+/** The whole race as it stands, sent to every rider 20 times a second from the start line to the finish. */
+export interface RaceMsg {
+  t: 'race';
+  /** The host's clock when it was sent (ms), so a phone can tell a late message from a fresh one. */
+  at: number;
+  phase: RacePhase;
+  /** Seconds into the phase. */
+  phaseT: number;
+  /** Race clock, seconds. */
+  time: number;
+  /** How fast the host's clock is running: 0 while the race is paused. */
+  rate: number;
+  /** By post: No. 1 first. */
+  camels: CamelState[];
 }
 
 export interface ResultRow {
@@ -95,13 +125,31 @@ export interface ResultRow {
 export type HostMsg =
   | { t: 'welcome'; v: number; code: string }
   | { t: 'reject'; reason: 'full' | 'version' | 'started' }
+  | { t: 'field'; camels: CamelDef[] } // the camels of the next race, so every phone builds the same ones
   | LobbyMsg
-  | TickMsg
+  | RaceMsg
   | { t: 'results'; rows: ResultRow[]; you: number }
   | { t: 'pong'; at: number }
   | { t: 'closing'; ended?: boolean }
   | { t: 'bye' }
   | { t: 'full' };
+
+// ---------------------------------------------------------------- packing
+
+const MODES = [null, 'pace', 'sprint'] as const;
+const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 ** places;
+
+export const packCamel = (c: CamelNow): CamelState => [
+  round(c.dist, 2), round(c.lateral, 2), round(c.speed, 2), round(c.effort, 3), round(c.energy, 3),
+  MODES.indexOf(c.mode) | (c.spent ? 4 : 0) | (c.human ? 8 : 0) | (c.finished ? 16 : 0),
+  c.place, round(c.finishTime, 2),
+];
+
+export const unpackCamel = ([dist, lateral, speed, effort, energy, flags, place, finishTime]: CamelState): CamelNow => ({
+  dist, lateral, speed, effort, energy,
+  mode: MODES[flags & 3] ?? null, spent: !!(flags & 4), human: !!(flags & 8), finished: !!(flags & 16),
+  place, finishTime,
+});
 
 // ---------------------------------------------------------------- validation
 
@@ -139,6 +187,8 @@ export function validateGuest(raw: unknown): GuestMsg | null {
     }
     case 'start':
       return { t: 'start' };
+    case 'ready':
+      return { t: 'ready' };
     case 'in':
       return (m.mode === null || m.mode === 'pace' || m.mode === 'sprint') && isNum(m.drive, 0, 1) && (m.steer === -1 || m.steer === 0 || m.steer === 1)
         ? { t: 'in', mode: m.mode, drive: m.drive, steer: m.steer }
@@ -152,7 +202,17 @@ export function validateGuest(raw: unknown): GuestMsg | null {
   }
 }
 
+const isColour = (v: unknown) => typeof v === 'string' && /^#[\da-f]{6}$/i.test(v);
+const isCamelName = (v: unknown) => isStr(v, 24) && !/[<>&]/.test(v);
+const isCamel = (d: CamelDef) =>
+  isInt(d?.post, 1, MAX_GUESTS) && isNum(d.topSpeed, 1, 40) && isCamelName(d.name) && isCamelName(d.nameAr) &&
+  isColour(d.look?.coat) && isColour(d.look.cloth) && isColour(d.look.accent);
+
 /** A loose check on what the host sends (the phone trusts the host, but not a broken message). */
 export function isHostMsg(raw: unknown): raw is HostMsg {
-  return !!raw && typeof raw === 'object' && typeof (raw as { t?: unknown }).t === 'string';
+  if (!raw || typeof raw !== 'object') return false;
+  const m = raw as { t?: unknown; camels?: unknown };
+  if (m.t === 'field') return Array.isArray(m.camels) && m.camels.length > 0 && m.camels.every(isCamel);
+  if (m.t === 'race') return Array.isArray(m.camels) && m.camels.every((c) => Array.isArray(c) && c.length === 8 && c.every(Number.isFinite));
+  return typeof m.t === 'string';
 }

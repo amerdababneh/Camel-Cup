@@ -97,12 +97,26 @@
   bottom: max(16px, env(safe-area-inset-bottom));
 }
 
+/* "Did you know…?": a small card with one fact, and a camel standing on its edge */
+.trivia-card { width: min(460px, 100%); margin-top: 118px; padding: 28px 28px 24px; overflow: visible; text-align: center; }
+.trivia-camel { position: absolute; left: 50%; bottom: calc(100% - 20px); width: 230px; height: auto; translate: -50% 0; pointer-events: none; filter: drop-shadow(0 6px 5px rgba(8, 22, 51, 0.4)); }
+.trivia-card .sheet-title { margin-bottom: 12px; font-size: clamp(18px, 5.9vw, 32px); } /* clear of the X on a phone */
+.trivia-fact { margin: 0; font: 600 21px/1.4 var(--font); text-wrap: balance; }
+.trivia-card .panel-cta { width: min(200px, 100%); padding: 11px; font-size: 20px; }
+
 @media (max-aspect-ratio: 6/5) {
   /* tall screens: mark under PLAY, centred */
   .home .orbit-mark { right: auto; left: 50%; translate: -50% 0; }
+  .home-center { top: max(5%, max(var(--gutter), env(safe-area-inset-top)) + 46px); } /* the logo under the round buttons */
   .home-play { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 78px); }
 }
 @media (max-height: 520px) {
+  .trivia-card { margin-top: 74px; padding: 20px 24px 16px; }
+  .trivia-camel { width: 150px; bottom: calc(100% - 13px); }
+  .trivia-card .sheet-title { margin-bottom: 8px; font-size: 26px; }
+  .trivia-fact { font-size: 18px; }
+  .trivia-card .panel-x { top: 10px; inset-inline-end: 10px; width: 36px; height: 36px; }
+  .trivia-card .panel-cta { margin-top: 12px; padding: 8px; }
   .home-center { top: 5%; }
   .home-play { bottom: 20px; padding: 12px 30px; font-size: 28px; min-width: 220px; }
 }

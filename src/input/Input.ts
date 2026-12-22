@@ -29,7 +29,9 @@ export class Input {
 
   constructor() {
     addEventListener('keydown', (e) => {
-      if (GAME_KEYS.has(e.code) && !(e.target instanceof HTMLButtonElement && e.code === 'Space')) e.preventDefault();
+      if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return; // typing a name
+      const pressable = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement; // Space presses a button or a switch
+      if (GAME_KEYS.has(e.code) && !(pressable && e.code === 'Space')) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.held.add(e.code);
     });

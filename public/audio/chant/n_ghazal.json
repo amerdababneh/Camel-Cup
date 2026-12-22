@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_ghazal_lead1",
+  "start": 0.183,
+  "end": 3.783
+ },
+ {
+  "id": "n_ghazal_lead2",
+  "start": 3.943,
+  "end": 7.143
+ },
+ {
+  "id": "n_ghazal_second1",
+  "start": 7.223,
+  "end": 10.743
+ },
+ {
+  "id": "n_ghazal_second2",
+  "start": 10.823,
+  "end": 13.943
+ },
+ {
+  "id": "n_ghazal_third",
+  "start": 14.498,
+  "end": 17.304
+ },
+ {
+  "id": "n_ghazal_move",
+  "start": 17.464,
+  "end": 19.864
+ },
+ {
+  "id": "n_ghazal_tired",
+  "start": 20.024,
+  "end": 22.984,
+  "held": true
+ },
+ {
+  "id": "n_ghazal_duel",
+  "start": 23.064,
+  "end": 26.264
+ },
+ {
+  "id": "n_ghazal_own",
+  "start": 27.631,
+  "end": 29.471
+ },
+ {
+  "id": "n_ghazal_win",
+  "start": 29.631,
+  "end": 34.431
+ }
+]

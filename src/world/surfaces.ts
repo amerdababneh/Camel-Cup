@@ -1,6 +1,6 @@
 import { COURSE, LEFT_ROAD, RACE, RIGHT_ROAD, TRACK } from '../config';
 import { rangeModels } from './ranges';
-import { groundModel } from './terrain';
+import { groundModel, rockModels } from './terrain';
 import { asphaltNormalTexture, roadTexture, sandNormalTexture, sandTexture, trackTextures } from './textures';
 
 export const TILE = 16;
@@ -18,6 +18,7 @@ export const jobs = {
   terrain() {
     return { ground: groundModel(), ranges: rangeModels() };
   },
+  rocks: rockModels,
   track() {
     const lanes = Array.from({ length: RACE.fieldSize }, (_, i) => RACE.firstLane + i * RACE.laneWidth);
     return trackTextures(2 * HALF, TILE, HALF - TRACK.width / 2, lanes);
@@ -39,5 +40,5 @@ export const jobs = {
 export type Generated = { [K in keyof typeof jobs]: ReturnType<typeof jobs[K]> };
 
 export type Terrain = Generated['terrain'];
-type Decoded<T> = T extends ImageData ? ImageData | HTMLImageElement : { [K in keyof T]: Decoded<T[K]> };
-export type Surfaces = { terrain: Terrain } & Decoded<Omit<Generated, 'terrain'>>;
+type Decoded<T> = T extends ImageData ? ImageData | ImageBitmap | HTMLImageElement : { [K in keyof T]: Decoded<T[K]> };
+export type Surfaces = Pick<Generated, 'terrain' | 'rocks'> & Decoded<Omit<Generated, 'terrain' | 'rocks'>>;

@@ -108,7 +108,8 @@ export function buildGround(data: Surfaces): Mesh {
   return m;
 }
 
-function rockGeometry(seed: number): BufferGeometry {
+/** One rock: its corners and their normals (made off the main thread, see surfaces.ts). */
+function rock(seed: number) {
   const g = new IcosahedronGeometry(1, 9);
   const pos = g.attributes.position;
   const v = new Vector3();
@@ -120,13 +121,16 @@ function rockGeometry(seed: number): BufferGeometry {
     pos.setXYZ(i, v.x, v.y, v.z);
   }
   g.computeVertexNormals();
-  return g;
+  return { pos: pos.array as Float32Array, normal: g.attributes.normal.array as Float32Array };
 }
 
+export const rockModels = () => [1.3, 7.7, 15.1].map(rock);
+
 /** Rocky red ranges on every horizon, softened by the haze. */
-export function mountains(): Object3D[] {
+export function mountains(rocks: Surfaces['rocks']): Object3D[] {
   const mat = new MeshStandardMaterial({ roughness: 1, flatShading: true });
-  const geos = [rockGeometry(1.3), rockGeometry(7.7), rockGeometry(15.1)];
+  const geos = rocks.map(({ pos, normal }) =>
+    new BufferGeometry().setAttribute('position', new BufferAttribute(pos, 3)).setAttribute('normal', new BufferAttribute(normal, 3)));
   const placements: [number, number, number][] = [];
   const range = (n: number, fx: () => number, fz: () => number) => {
     for (let i = 0; i < n; i++) placements.push([fx(), fz(), 0.7 + Math.random() * 0.6]);

@@ -1,7 +1,8 @@
 import type { CameraRig } from '../camera/CameraRig';
-import type { Race } from '../race/Race';
+import type { Race, Runner } from '../race/Race';
 import { RACE_CAMS, type RaceCam } from '../settings';
 import { smoothstep } from '../util/parts';
+import type { Broadcast } from './Broadcast';
 
 /**
  * The TV director: which camera is live, when to cut to the finish camera and slow motion,
@@ -14,6 +15,10 @@ export class RaceDirector {
   excite = 0.15;
   /** Drivers' honking eagerness. */
   honkEx = 0;
+  /** On a multiplayer host that only shows the race it is a live broadcast, which picks its own cameras. */
+  broadcast: Broadcast | null = null;
+  /** Slow motion at the finish: not in a room, where every phone would slow down with the host's screen. */
+  slowMotion = true;
   private finishCam = false;
 
   /** `camera` is the player's race camera (Settings, or C / 1–3). */
@@ -47,7 +52,7 @@ export class RaceDirector {
     this.rig.setMode('results');
   }
 
-  update(raw: number, race: Race) {
+  update(raw: number, race: Race, riders: Runner[]) {
     const st = race.standings();
     const leader = st[0];
     const p = race.player;
@@ -55,6 +60,7 @@ export class RaceDirector {
 
     this.excite = leader.finished ? 0.75 : 0.25 + 0.75 * smoothstep(race.distance * 0.35, 0, rem);
     this.honkEx = leader.finished ? 1.2 : 1 - Math.min(1, rem / (race.distance * 0.3));
+    if (this.broadcast) return this.broadcast.update(raw, race, riders);
 
     // TV-style finish camera + slow motion, but only when the player is in the fight
     const contender = p.finished || leader.dist - p.dist < 18;
@@ -67,7 +73,7 @@ export class RaceDirector {
     if (!this.finishCam && this.rig.mode === 'gate' && p.dist > 12) this.rig.setMode(this.camera);
 
     const close = st.length > 1 && Math.abs(st[0].dist - st[1].dist) < 2;
-    const slow = this.finishCam && rem < 14 && rem > -5 ? (close ? 0.3 : 0.5) : 1;
+    const slow = this.slowMotion && this.finishCam && rem < 14 && rem > -5 ? (close ? 0.3 : 0.5) : 1;
     this.timeScale += (slow - this.timeScale) * Math.min(1, raw * 6);
   }
 }

@@ -1,4 +1,4 @@
-import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace } from 'three';
+import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
 import { arabicDigits } from '../util/format';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -19,8 +19,8 @@ function makeCanvas(w: number, h = w): [HTMLCanvasElement, Ctx] {
 }
 
 /** Use decoded tiles directly. Only procedural fallbacks need a canvas copy. */
-export function surfaceMap(image: ImageData | HTMLImageElement, normal = false, clampAcross = false) {
-  let source: HTMLCanvasElement | HTMLImageElement;
+export function surfaceMap(image: ImageData | ImageBitmap | HTMLImageElement, normal = false, clampAcross = false) {
+  let source: HTMLCanvasElement | HTMLImageElement | ImageBitmap;
   if (image instanceof ImageData) {
     const [canvas, ctx] = makeCanvas(image.width, image.height);
     ctx.putImageData(image, 0, 0);
@@ -28,7 +28,9 @@ export function surfaceMap(image: ImageData | HTMLImageElement, normal = false, 
   } else {
     source = image;
   }
-  const texture = new CanvasTexture(source);
+  const texture = new Texture<HTMLCanvasElement | HTMLImageElement | ImageBitmap>(source);
+  texture.needsUpdate = true;
+  if ('close' in source) texture.flipY = false; // a bitmap comes turned already
   if (!normal) texture.colorSpace = SRGBColorSpace;
   texture.wrapS = clampAcross ? ClampToEdgeWrapping : RepeatWrapping;
   texture.wrapT = RepeatWrapping;

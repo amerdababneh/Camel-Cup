@@ -29,3 +29,9 @@ export const MODELS = {
 } satisfies Record<string, ModelEntry>;
 
 export type ModelKey = keyof typeof MODELS;
+
+/** The spectators' models and how tall they stand (metres). */
+export const PEOPLE = [
+  ['fahad', 1.74],
+  ['omar', 1.42],
+] as const;

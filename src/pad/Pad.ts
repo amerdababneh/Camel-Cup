@@ -1,20 +1,28 @@
-import { readTouch, type TouchState } from '../input/Input';
-import { TouchControls } from '../ui/TouchControls';
+import { CamelAudio } from '../audio/CamelAudio';
 import { GAME_TITLE, GAME_TITLE_AR } from '../config';
+import type { Game, GuestPage } from '../Game';
 import { lang, setLanguage, tr } from '../i18n/locale';
-import { sanitizeName, type LobbyMsg, type ResultRow, type SeatView, type TickMsg } from '../net/protocol';
-import { loadSettings, saveSettings } from '../settings';
+import { RideControls } from '../input/RideControls';
+import { loadingRiders, sanitizeName, type LobbyMsg, type RaceMsg, type ResultRow, type SeatView } from '../net/protocol';
+import type { CamelDef } from '../race/field';
+import { loadSettings, saveSettings, type Settings } from '../settings';
 import { $, icon, show } from '../ui/dom';
+import { Hud } from '../ui/Hud';
 import { PENCIL } from '../ui/mpArt';
-import { ordinal } from '../util/format';
+import { NAME_KEY, load, store } from '../util/storage';
 import { allowSleep, keepAwake } from '../util/wakeLock';
+import { FlatRace } from './FlatRace';
 import { PadSession, type FailReason, type PadStatus } from './PadSession';
-import { TwoFinger } from '../input/TwoFinger';
 
-const NAME_KEY = 'camel-cup.pad.name';
-const EASY_KEY = 'camel-cup.pad.easy';
+const CRASH_KEY = 'camel-cup.pad.crashes';
 /** Heartbeat frequency while controls are held steady. */
 const SEND_HZ = 8;
+/** No word of the race for this long (ms): the host's screen is asleep or gone. */
+const QUIET = 2500;
+/** A phone that ran out of memory this often with the 3D race on it rides without. */
+const MAX_CRASHES = 2;
+/** Loading stands aside this long for a phone joining a room (ms). */
+const JOIN_FIRST = 6000;
 
 type Screen = 'join' | 'pick' | 'race' | 'results';
 
@@ -26,36 +34,34 @@ const badgeOf = (s: { post: number; cloth: string; accent: string }) =>
 
 const nameOf = (s: { name: string; nameAr: string }) => (lang() === 'ar' ? s.nameAr : s.name);
 
-function load(key: string): string {
-  try {
-    return localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function store(key: string, v: string) {
-  try {
-    localStorage.setItem(key, v);
-  } catch {
-    /* private mode */
-  }
+/**
+ * How often this tab died with the page on screen: a phone short of memory reloads the page without a goodbye.
+ * Leaving, reloading or locking the phone doesn't count.
+ */
+function countCrashes(): number {
+  const crashes = Number(load(CRASH_KEY, () => sessionStorage)) || 0;
+  const mark = () => store(CRASH_KEY, String(crashes + (document.visibilityState === 'visible' ? 1 : 0)), () => sessionStorage);
+  mark();
+  document.addEventListener('visibilitychange', mark);
+  addEventListener('pagehide', () => store(CRASH_KEY, String(crashes), () => sessionStorage));
+  return crashes;
 }
 
 /**
- * The phone in a multiplayer race (the page opened from the TV's QR code, `?join=1234`): join with a
- * name, pick a camel, then ride it. Default controls: swipe down with the left and right finger in
- * turn to run (faster strokes, faster camel), alternate taps to pace, swipe sideways to drift. Easy Controls
- * swaps these for SPRINT / PACE buttons and drift arrows.
+ * A rider's phone in a multiplayer race (the page opened from the host's QR code, `?join=1234`): join with a
+ * name, pick a camel, then ride it in the normal 3D race, seen from that camel. The race itself runs on the
+ * host's screen: this page sends it the riding and shows what comes back (see multi/RaceFollower). The 3D race
+ * loads behind the first pages; a rider who is called to the start before it is there rides without the picture
+ * until it is.
  */
-export class Pad {
+export class Pad implements GuestPage {
   static readonly template = /* html */ `
 <div id="pad" class="pad">
   <header class="pad-top">
     <div class="pad-title"><b>${GAME_TITLE}</b><span>${GAME_TITLE_AR}</span></div>
-    <button class="pad-chip pr-switch hidden" id="pr-switch"><span id="pr-switch-t"></span></button>
     <div class="pad-room" id="pad-room"></div>
     <button class="pad-chip" id="pad-lang" aria-label="Language">${icon('i-globe')}<span id="pad-lang-t"></span></button>
+    <button class="pad-chip" id="pad-settings" aria-label="Settings">${icon('i-gear')}</button>
   </header>
 
   <section class="pad-screen pad-join" id="pad-join">
@@ -79,81 +85,110 @@ export class Pad {
     </div>
   </section>
 
-  <section class="pad-screen pad-race hidden" id="pad-race">
-    <div class="pr-head">
-      <div class="pr-me" id="pr-me"></div>
-      <div class="pr-place"><b id="pr-place">–</b><span id="pr-of"></span></div>
-      <div class="pr-togo"><b id="pr-togo">–</b><span>m to go</span></div>
-    </div>
-    <div class="pr-bars">
-      <div class="pr-bar"><span>Stamina</span><div class="pr-track"><i id="pr-energy"></i></div></div>
-      <div class="pr-bar"><span>Rhythm</span><div class="pr-track rhythm"><i id="pr-drive"></i></div></div>
-    </div>
-    <div class="pr-zone" id="pr-zone">
-      <div class="pr-center">
-        <div class="pr-count hidden" id="pr-count"></div>
-        <div class="pr-mode" id="pr-mode"></div>
-        <div class="pr-speed"><b id="pr-speed">0</b> <span>km/h</span></div>
-        <p class="pr-help" id="pr-help">Alternate left and right taps to pace · swipe down to run · swipe sideways to drift</p>
-      </div>
-      ${TouchControls.template}
-    </div>
-  </section>
+  <div class="pad-load" id="pad-load"><p id="pad-load-t"></p><div class="pad-bar"><i id="pad-load-bar"></i></div></div>
+</div>
+<div id="pad-hud"></div>
+<p class="pad-help hidden" id="pad-help"></p>
+<div class="pad-status hidden" id="pad-status"><div class="pad-spinner"></div><p id="pad-status-t"></p></div>`;
 
-  <section class="pad-screen hidden" id="pad-results">
-    <div class="pad-res-me" id="pad-res-me"></div>
-    <ol class="pad-res" id="pad-res"></ol>
-    <p class="pad-wait">Waiting for the next race…</p>
-  </section>
-
-  <div class="pad-status hidden" id="pad-status"><div class="pad-spinner"></div><p id="pad-status-t"></p></div>
-</div>`;
-
+  private readonly settings = loadSettings();
+  private readonly audio = new CamelAudio();
+  private readonly hud: Hud;
+  private readonly controls: RideControls;
+  private readonly flat: FlatRace;
   private readonly session: PadSession;
-  private fingers!: TwoFinger;
+  /** The 3D race: null until its code is here, or when this phone can't show it. */
+  private game: Game | null = null;
+  /** The 3D race has loaded. */
+  private ready = false;
+  private loaded = 0;
   private screen: Screen = 'join';
+  private link: PadStatus | null = null;
+  private field: CamelDef[] = [];
   private lobby: LobbyMsg | null = null;
   private results: { rows: ResultRow[]; you: number } | null = null;
-  private easy: boolean;
-  private readonly controls = new TouchControls();
-  private readonly touch: TouchState = { mode: null, left: false, right: false };
-  private lastTick: TickMsg | null = null;
+  /** The host's last word on the race, and when it came. */
+  private news: RaceMsg | null = null;
+  private newsAt = 0;
   private raf = 0;
-  private lastFrame = 0;
 
   constructor(root: HTMLElement) {
     root.innerHTML = Pad.template;
-    document.getElementById('app')?.remove(); // no 3D on the phone in this mode
-    const settings = loadSettings();
-    const preferred = load(EASY_KEY);
-    this.easy = preferred ? preferred === '1' : settings.controls === 'easy';
-    setLanguage(settings.lang, root);
-    this.langLabel();
+    this.hud = new Hud($('pad-hud'), true);
+    this.controls = new RideControls(this.hud.touch);
+    this.flat = new FlatRace(this.hud, this.audio);
+    const S = this.settings;
+    this.controls.use(S.controls);
+    this.audio.setVolumes(S.ambience, S.sfx);
+    this.audio.setMuted(S.muted);
+    this.hud.race.setHints(S.hints);
+    this.hud.race.onPause(() => this.openSettings());
+    this.hud.race.settingsButton();
 
     this.session = new PadSession({
       status: (s, why) => this.onStatus(s, why),
+      field: (camels) => this.onField(camels),
       lobby: (m) => this.onLobby(m),
-      tick: (m) => this.onTick(m),
+      race: (m) => this.onRace(m),
       results: (rows, you) => this.onResults(rows, you),
     });
 
-    const params = new URLSearchParams(location.search);
-    $<HTMLInputElement>('pad-code').value = (params.get('join') ?? '').replace(/\D/g, '').slice(0, 4);
+    const code = (new URLSearchParams(location.search).get('join') ?? '').replace(/\D/g, '').slice(0, 4);
+    $<HTMLInputElement>('pad-code').value = code;
     $<HTMLInputElement>('pad-name').value = load(NAME_KEY);
     $('pad-go').onclick = () => this.join();
     $('pad-back').onclick = () => location.assign(location.pathname); // back to the game's home
     $('pad-name').onkeydown = (e) => e.key === 'Enter' && this.join();
     $('pad-start').onclick = () => this.session.send({ t: 'start' });
-    $('pad-lang').onclick = () => this.toggleLang();
-    $('pr-switch').onclick = () => this.setEasy(!this.easy);
-    this.controls.bind(this.touch);
-    this.fingers = new TwoFinger($('swipe-zone'));
-    this.fingers.onGesture = (g, side) => {
-      if (g !== 'drift') this.controls.flash(side, g);
-    };
-    this.setEasy(this.easy);
+    $('pad-settings').onclick = () => this.openSettings();
+    $('pad-lang').onclick = () => this.change('lang', lang() === 'ar' ? 'en' : 'ar');
+    this.applyLang();
     // straight from the QR with a name already saved: the name field is all that's left
-    (params.get('join') ? $<HTMLInputElement>('pad-name') : $<HTMLInputElement>('pad-code')).focus();
+    $<HTMLInputElement>(code ? 'pad-name' : 'pad-code').focus();
+    void this.loadRace();
+  }
+
+  // ------------------------------------------------------------ the 3D race
+
+  /** Load the 3D race behind the first pages. Without it (no WebGL, or no memory for it) the phone rides without the picture. */
+  private async loadRace() {
+    try {
+      if (countCrashes() >= MAX_CRASHES) throw new Error('This phone ran out of memory with the 3D race');
+      const { Game } = await import('../Game');
+      const game = new Game($('app'), this.hud, this.settings, this.audio, this.controls, this);
+      this.game = game;
+      if (this.field.length) game.useField(this.field);
+      await game.start();
+      this.ready = true;
+    } catch (error) {
+      console.error('Riding without the 3D race', error);
+      this.game = null;
+    }
+    this.loaded = 1;
+    this.drawLoading();
+    this.session.markReady();
+  }
+
+  progress(fraction: number) {
+    this.loaded = Math.min(0.99, fraction);
+    this.drawLoading();
+  }
+
+  /** Joining takes a few messages back and forth, which a phone busy loading answers seconds late: let them through first. */
+  async settled() {
+    for (const until = performance.now() + JOIN_FIRST; this.link === 'connecting' && performance.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  riderName(post: number): string | null {
+    return this.lobby?.seats.find((s) => s.post === post)?.rider ?? null;
+  }
+
+  private drawLoading() {
+    const pct = `${Math.round(this.loaded * 100)}%`;
+    const riding = this.screen === 'race';
+    show('pad-load', this.screen !== 'join' && this.loaded < 1);
+    $('pad-load-t').textContent = tr(riding ? 'The race picture is still loading ({0}). You can already ride.' : 'Loading the race: {0}', pct);
+    $('pad-load-bar').style.width = pct;
   }
 
   // ------------------------------------------------------------ joining
@@ -165,6 +200,7 @@ export class Pad {
     if (!name) return this.error(tr('Type your name.'));
     store(NAME_KEY, name);
     this.error('');
+    this.audio.start(); // needs this tap
     keepAwake();
     void document.documentElement.requestFullscreen?.().catch(() => {});
     $('pad-room').textContent = tr('Room {0}', code);
@@ -176,33 +212,48 @@ export class Pad {
   }
 
   private onStatus(s: PadStatus, why?: FailReason) {
-    const text: Partial<Record<PadStatus, string>> = {
-      connecting: tr('Connecting…'),
-      retrying: tr('Connection lost. Reconnecting…'),
-      hostAway: tr('The race screen is reconnecting…'),
+    this.link = s;
+    this.drawStatus();
+    if (s !== 'failed' && s !== 'ended') return;
+    const msg: Record<FailReason, string> = {
+      noRoom: tr('No room with this code. Check the number on the race screen.'),
+      full: tr('This room is full.'),
+      version: tr('A new version is out: reload the page.'),
+      lost: tr('Couldn’t reconnect to the room.'),
     };
-    show('pad-status', !!text[s]);
-    $('pad-status-t').textContent = text[s] ?? '';
-    if (s === 'failed' || s === 'ended') {
-      const msg: Record<FailReason, string> = {
-        noRoom: tr('No room with this code. Check the number on the race screen.'),
-        full: tr('This room is full.'),
-        version: tr('A new version is out: reload the page.'),
-        lost: tr('Couldn’t reconnect to the room.'),
-      };
-      this.go('join');
-      this.error(s === 'ended' ? tr('The race screen closed the room.') : msg[why ?? 'lost']);
-      $('pad-room').textContent = '';
-      allowSleep();
-    }
+    this.go('join');
+    this.error(s === 'ended' ? tr('The race screen closed the room.') : msg[why ?? 'lost']);
+    $('pad-room').textContent = '';
+    allowSleep();
+  }
+
+  /** Whatever stops the riding right now, over everything else. */
+  private drawStatus() {
+    const { link, news } = this;
+    const racing = this.screen === 'race' && !!news;
+    const text =
+      link === 'connecting' ? tr('Connecting…')
+      : link === 'retrying' ? tr('Connection lost. Reconnecting…')
+      : link === 'hostAway' ? tr('The race screen is reconnecting…')
+      : racing && performance.now() - this.newsAt > QUIET ? tr('Waiting for the race screen…')
+      : racing && news.rate === 0 ? tr('The race is paused on the main screen.')
+      : '';
+    if ($('pad-status-t').textContent !== text) $('pad-status-t').textContent = text;
+    show('pad-status', !!text);
   }
 
   // ------------------------------------------------------------ lobby and results
 
+  private onField(camels: CamelDef[]) {
+    if (JSON.stringify(camels) === JSON.stringify(this.field)) return; // told again after a reconnect
+    this.field = camels;
+    this.game?.useField(camels);
+  }
+
   private onLobby(m: LobbyMsg) {
     this.lobby = m;
     if (m.phase === 'race' && m.you) return this.go('race');
-    if (m.phase === 'results' && this.results) return this.go('results');
+    if (m.phase === 'results' && this.results) return;
     this.drawPick();
     this.go('pick');
   }
@@ -218,11 +269,16 @@ export class Pad {
     $('pad-wait').textContent = !open
       ? tr('A race is on. Pick a camel for the next one.')
       : !m.you
-        ? tr('Tap a camel to ride it.')
-        : m.captain
-          ? tr('{0} riding. Start when everyone is ready.', riders)
-          : tr('Waiting for the race to start…');
+        ? tr(riders < m.seats.length ? 'Tap a camel to ride it.' : 'All camels are taken.')
+        : m.waiting
+          ? this.loaded < 1
+            ? tr('The race starts as soon as your phone has loaded.')
+            : tr('Waiting for {0} to load. The race will start by itself.', loadingRiders(m.seats).join(lang() === 'ar' ? '، ' : ', '))
+          : m.captain
+            ? tr('{0} riding. Start when everyone is ready.', riders)
+            : tr('Waiting for the race to start…');
     show('pad-start', open && m.captain && !!m.you);
+    $('pad-start').querySelector('span')!.textContent = tr(m.waiting ? 'Start anyway' : 'Start the race');
   }
 
   private camelCard(s: SeatView, mine: boolean, open: boolean): HTMLElement {
@@ -230,12 +286,13 @@ export class Pad {
     const taken = !!s.rider && !mine;
     b.className = `pad-camel${mine ? ' mine' : ''}${taken ? ' taken' : ''}`;
     b.disabled = !open || taken;
-    const who = mine ? tr('You') : s.rider ? s.rider : tr('Free');
     b.innerHTML =
       `${badgeOf(s)}<span class="pc-name">${nameOf(s)}</span>` +
       `<span class="pc-stars">${stars(s.stars)}</span>` +
       `<span class="pc-stats">${s.speed} ${tr('km/h')} · ${tr('Stamina')} ${s.stamina}</span>` +
-      `<span class="pc-who${s.rider && !s.online ? ' away' : ''}">${who}</span>`;
+      `<span class="pc-who${s.rider && !s.online ? ' away' : ''}"></span>`;
+    const who = mine ? tr('You') : (s.rider ?? tr('Free'));
+    b.lastElementChild!.textContent = s.rider && s.online && !s.ready ? `${who} · ${tr('Loading')}` : who;
     // The host shuffles coats independently of the numbered race cloths.
     if (s.coat && /^#[a-f0-9]{6}$/i.test(s.coat)) {
       const photo = new Image(240, 160);
@@ -251,88 +308,81 @@ export class Pad {
   }
 
   private onResults(rows: ResultRow[], you: number) {
+    const order = rows.flatMap((r) => {
+      const def = this.field.find((d) => d.post === r.post);
+      return def ? [{ def, place: r.place, finishTime: r.time, rider: r.rider }] : [];
+    });
+    const me = order.find((r) => r.def.post === you);
+    if (!me) return; // rode no camel in this one: stays with the camels for the next
     this.results = { rows, you };
-    const me = rows.find((r) => r.post === you);
-    $('pad-res-me').innerHTML = me
-      ? `<b>${ordinal(me.place)}</b><span>${badgeOf(me)} ${nameOf(me)} · ${me.time.toFixed(2)}s</span>`
-      : `<span>${tr('{0} wins', nameOf(rows[0]))}</span>`;
-    const ol = $('pad-res');
-    ol.innerHTML = '';
-    for (const r of rows) {
-      const li = document.createElement('li');
-      if (r.post === you) li.className = 'me';
-      li.innerHTML = `<span class="pr-pos">${ordinal(r.place)}</span>${badgeOf(r)}<span class="pr-n">${nameOf(r)}</span><span class="pr-r">${r.rider ?? tr('Computer')}</span><span class="pr-t">${r.time.toFixed(2)}s</span>`;
-      ol.appendChild(li);
-    }
     this.go('results');
+    this.hud.results.show(order, me, this.lobby?.distance ?? 0, null, (r) => order.find((o) => o.def === r.def)?.rider ?? null);
   }
 
   // ------------------------------------------------------------ riding
 
-  private onTick(m: TickMsg) {
-    if (this.screen !== 'race') this.go('race');
-    this.lastTick = m;
-    const seat = this.lobby?.seats.find((s) => s.post === this.lobby?.you);
-    if (seat) $('pr-me').innerHTML = `${badgeOf(seat)}<span>${nameOf(seat)}</span>`;
-    $('pr-place').textContent = m.count > 0 ? '–' : ordinal(m.place);
-    $('pr-of').textContent = tr('of {0}', m.of);
-    $('pr-togo').textContent = String(m.toGo);
-    $('pr-energy').style.width = `${Math.round(m.energy * 100)}%`;
-    $('pr-energy').classList.toggle('low', m.spent || m.energy < 0.2);
-    $('pr-speed').textContent = String(m.speed);
-    show('pr-count', m.count > 0);
-    $('pr-count').textContent = String(m.count);
-    $('pr-mode').textContent = m.finished
-      ? tr('Finished {0}', ordinal(m.place))
-      : m.ai
-        ? tr('The computer is riding')
-        : m.spent
-          ? tr('Tired: pace to recover')
-          : m.count > 0
-            ? tr('Get ready')
-            : tr(m.mode === 'sprint' ? 'Running' : m.mode === 'pace' ? 'Pacing' : 'Stopped');
-    $('pad-race').classList.toggle('spent', m.spent);
-    this.controls.setMode(m.mode, m.spent);
+  private onRace(m: RaceMsg) {
+    const { lobby } = this;
+    if (!lobby?.you || m.camels.length !== this.field.length) return;
+    this.news = m;
+    this.newsAt = performance.now();
+    this.go('race');
+    if (this.ready) {
+      this.flat.stop();
+      show('pad', false);
+      this.game!.follow(m, lobby.you, lobby.distance);
+    } else {
+      if (!this.flat.running) this.flat.start(this.field, lobby.you, lobby.distance);
+      this.flat.update(m, lobby.distance);
+    }
+    this.help(m.phase !== 'running');
   }
 
-  private setEasy(on: boolean) {
-    this.easy = on;
-    store(EASY_KEY, on ? '1' : '0');
-    this.controls.setFingers(!on);
-    $('pr-zone').classList.toggle('easy', on);
-    $('pr-switch-t').textContent = on ? tr('Two-finger controls') : tr('Easy controls');
-    this.fingers.reset();
-  }
-
+  /** Send this rider's input to the host: changes at once, held input at SEND_HZ. */
   private startRiding() {
-    this.controls.show(true);
-    cancelAnimationFrame(this.raf);
-    this.lastFrame = performance.now();
-    let lastMode: TouchState['mode'] = null;
-    let lastSteer = 0, lastSent = -Infinity;
+    this.controls.fingers.reset();
+    this.drawHelp();
+    let lastMode: string | null = null;
+    let lastSteer = 0;
+    let lastSent = -Infinity;
     const loop = (now: number) => {
-      const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
-      this.lastFrame = now;
-      this.fingers.update(dt);
-      const { mode, drive, steer } = readTouch(this.touch, this.easy ? null : this.fingers);
-      const strength = Math.round(drive * 100) / 100;
-      // Send releases and changes immediately, and refresh held input at SEND_HZ.
+      this.raf = requestAnimationFrame(loop);
+      const { mode, drive = 1, steer } = this.controls.input.read();
       if (mode !== lastMode || steer !== lastSteer || now - lastSent >= 1000 / SEND_HZ) {
-        this.session.send({ t: 'in', mode, drive: strength, steer });
+        this.session.send({ t: 'in', mode, drive: Math.round(drive * 100) / 100, steer: Math.sign(steer) as -1 | 0 | 1 });
         lastMode = mode;
         lastSteer = steer;
         lastSent = now;
       }
-      $('pr-drive').style.width = `${mode === 'sprint' ? Math.round(drive * 100) : 0}%`;
-      this.raf = requestAnimationFrame(loop);
+      this.drawStatus();
     };
+    cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(loop);
+  }
+
+  /** How to ride, before the off: the swipe arrows, or a line of text for the buttons and the keys. */
+  private help(on: boolean) {
+    const swipe = this.controls.touchUI && this.settings.controls === 'fingers';
+    if (on && swipe) this.hud.guide.tour();
+    else this.hud.guide.hide();
+    show('pad-help', on && !swipe);
+  }
+
+  private drawHelp() {
+    $('pad-help').textContent = tr(
+      !this.controls.touchUI
+        ? 'Hold W to sprint, S to pace · A and D to drift'
+        : 'Hold Sprint to run, Pace to save stamina · arrows to drift',
+    );
   }
 
   private stopRiding() {
     cancelAnimationFrame(this.raf);
-    this.fingers.reset();
-    this.controls.show(false);
+    this.flat.stop();
+    this.news = null;
+    this.help(false);
+    this.hud.race.show(false);
+    this.hud.touch.show(false);
   }
 
   // ------------------------------------------------------------ screens
@@ -340,31 +390,54 @@ export class Pad {
   private go(s: Screen) {
     if (s === this.screen) return;
     if (this.screen === 'race') this.stopRiding();
+    if (this.screen === 'results') this.hud.results.hide();
     this.screen = s;
-    show('pr-switch', s === 'race');
-    $('pad').classList.toggle('riding', s === 'race');
-    for (const id of ['join', 'pick', 'race', 'results'] as const) show(`pad-${id}`, id === s);
-    if (s === 'race') {
-      this.lastTick = null;
-      this.startRiding();
+    if (s !== 'results') this.results = null;
+    const paged = s === 'join' || s === 'pick';
+    if (paged) show('pad', true);
+    $('pad').classList.toggle('riding', !paged);
+    show('pad-join', s === 'join');
+    show('pad-pick', s === 'pick');
+    if (this.ready) {
+      if (paged) this.game!.guestWait();
+      if (s === 'results') this.game!.guestResults();
     }
-    if (s === 'pick') this.results = null;
+    if (s === 'race') this.startRiding();
+    this.drawLoading();
+    this.drawStatus();
   }
 
-  private toggleLang() {
-    const S = loadSettings();
-    S.lang = lang() === 'ar' ? 'en' : 'ar';
-    saveSettings(S);
-    setLanguage(S.lang, $('pad'));
-    this.langLabel();
-    this.setEasy(this.easy);
-    if (this.screen === 'pick') this.drawPick();
-    if (this.screen === 'results' && this.results) this.onResults(this.results.rows, this.results.you);
-    if (this.lastTick) this.onTick(this.lastTick);
+  // ------------------------------------------------------------ settings
+
+  /** The gear, on the first pages and in the race (Esc or P closes it again). */
+  openSettings() {
+    const { settings } = this.hud;
+    if (settings.isOpen) return settings.hide();
+    settings.show(this.settings, { change: (key, value) => this.change(key, value), close: () => settings.hide() }, 'guest');
   }
 
-  private langLabel() {
+  private change<K extends keyof Settings>(key: K, value: Settings[K]) {
+    const { game, settings: S } = this;
+    if (game) game.applySetting(key, value);
+    else {
+      S[key] = value;
+      this.audio.setVolumes(S.ambience, S.sfx);
+      this.controls.use(S.controls);
+      this.hud.race.setHints(S.hints);
+      saveSettings(S);
+    }
+    if (key === 'lang') this.applyLang();
+    this.drawHelp();
+  }
+
+  private applyLang() {
+    const { hud, settings } = this;
+    setLanguage(settings.lang, $('ui'));
+    hud.setLanguage(settings.lang);
     $('pad-lang-t').textContent = lang() === 'ar' ? 'English' : 'العربية';
     $<HTMLInputElement>('pad-name').placeholder = tr('Enter your name');
+    this.drawPick();
+    this.drawLoading();
+    this.drawStatus();
   }
 }

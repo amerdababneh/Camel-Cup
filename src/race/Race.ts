@@ -8,6 +8,8 @@ import { cruiseEffort, type CamelDef } from './field';
 
 export type { PlayerInput } from '../input/PlayerInput';
 
+/** Sideways speed of a drift, m/s. */
+export const DRIFT = 1.3;
 const MIN_LAT = 1.0;
 const MAX_LAT = TRACK.width - 1.0;
 
@@ -50,6 +52,15 @@ export class Runner {
 
   constructor(readonly def: CamelDef, readonly model: CamelView) {}
 }
+
+/** First to last: those home in the order they finished, then by distance run. */
+export const rank = <T extends Pick<Runner, 'finished' | 'place' | 'dist'>>(runners: T[]): T[] =>
+  [...runners].sort((a, b) => {
+    if (a.finished && b.finished) return a.place - b.place;
+    if (a.finished) return -1;
+    if (b.finished) return 1;
+    return b.dist - a.dist;
+  });
 
 export class Race {
   distance: number = RACE.defaultDistance;
@@ -99,12 +110,15 @@ export class Race {
     this.reset();
   }
 
-  setField(defs: CamelDef[], playerIndex: number) {
-    for (const r of this.runners) r.model.dispose();
+  /** New camels at the start. The old ones are off the course at once; call the returned function to free them. */
+  setField(defs: CamelDef[], playerIndex: number): () => void {
+    const old = this.runners.map((r) => r.model);
+    for (const m of old) m.root.removeFromParent();
     this.runners = defs.map((d) => new Runner(d, this.makeCamel(d.look)));
     for (const r of this.runners) this.scene.add(r.model.root);
     this.setPlayer(playerIndex);
     this.reset();
+    return () => old.forEach((m) => m.dispose());
   }
 
   setPlayer(index: number) {
@@ -171,7 +185,6 @@ export class Race {
 
   /** Advance the race. Ridden camels read their own `input` (see `setSolo`, or the multiplayer host). */
   update(dt: number) {
-    this.clock += dt;
     if (this.started) {
       this.time += dt;
       for (const r of this.runners) {
@@ -184,18 +197,19 @@ export class Race {
       this.resolveContacts();
       for (const r of this.runners) this.checkFinish(r);
     }
+    this.show(dt);
+  }
+
+  /** Put every camel where its runner is, on the move: gait, dust and the marker. */
+  show(dt: number) {
+    this.clock += dt;
     for (const r of this.runners) this.placeVisual(r, dt);
     this.marker.position.set(0, this.player.model.markerHeight + Math.sin(this.clock * 3) * 0.08, 0);
     this.marker.rotation.y += dt * 2;
   }
 
   standings(): Runner[] {
-    return [...this.runners].sort((a, b) => {
-      if (a.finished && b.finished) return a.place - b.place;
-      if (a.finished) return -1;
-      if (b.finished) return 1;
-      return b.dist - a.dist;
-    });
+    return rank(this.runners);
   }
 
   allFinished(): boolean {
@@ -335,7 +349,7 @@ export class Race {
     if (Math.abs(dl) > 0.01 && r.speed > 1) {
       const dir = Math.sign(dl);
       if (!this.sideBlocked(r, dir)) {
-        const step = dir * Math.min(Math.abs(dl), 1.3 * dt);
+        const step = dir * Math.min(Math.abs(dl), DRIFT * dt);
         r.lateral += step;
         r.lateralVel = step / dt;
       }
@@ -393,7 +407,8 @@ export class Race {
     return true;
   }
 
-  private sideBlocked(r: Runner, dir: number): boolean {
+  /** A camel alongside leaves no room to drift that way (−1 left, 1 right). */
+  sideBlocked(r: Runner, dir: number): boolean {
     for (const o of this.runners) {
       if (o === r) continue;
       if (Math.abs(o.dist - r.dist) >= RACE.bodyLength + 0.2) continue;

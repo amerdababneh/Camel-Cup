@@ -8,6 +8,9 @@ export function $<T extends HTMLElement = HTMLElement>(id: string): T {
 
 export const show = (id: string, visible: boolean) => $(id).classList.toggle('hidden', !visible);
 
+/** Text from another player, such as a name, made safe to put into HTML. */
+export const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** Saddle-cloth number badge in the camel's colours. */
 export const badge = (d: CamelDef, cls = 'cloth') => `<span class="${cls}" style="--c:${d.look.cloth};--a:${d.look.accent}">${d.post}</span>`;
 

@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "audio": "node tools/make-audio.mjs",
+    "chant": "node tools/make-chant.mjs",
     "postinstall": "node scripts/copy-decoders.mjs"
   },
   "dependencies": {

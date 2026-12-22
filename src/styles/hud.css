@@ -3,6 +3,86 @@
 
 .hud { position: absolute; inset: 0; }
 
+/* ---- multiplayer: the riders' names over their camels, on a stem in the cloth's colour */
+.rider-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.rider-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.15em 0.65em 0.15em 0.25em;
+  border-radius: 999px;
+  background: rgba(8, 32, 68, 0.82);
+  box-shadow: 0 0 0 2px var(--c), 0 3px 8px rgba(0, 20, 50, 0.45);
+  color: #fff;
+  font-size: clamp(15px, 1.8vw, 40px);
+  white-space: nowrap;
+  will-change: transform;
+}
+.rider-tag b { font: 800 1em/1.25 var(--font); text-shadow: var(--shadow-text); }
+.rider-tag .cloth { width: 1.85em; height: 1.5em; border-radius: 0.5em; font-size: 0.75em; }
+.rider-tag::after { content: ''; position: absolute; top: calc(100% + 2px); left: 50%; width: 3px; height: var(--stem, 0); margin-left: -1.5px; border-radius: 2px; background: var(--c); }
+/* its phone is away: the computer rides */
+.rider-tag.away { opacity: 0.55; }
+
+/* ---- multiplayer host: the race as a TV broadcast, with everyone's standing instead of one rider's cards */
+.tv-live, .tv-board { display: none; }
+.hud.tv .pos-card, .hud.tv .stamina-pill { display: none; }
+.hud.tv { --row: clamp(24px, 2.6vw, 60px); }
+.hud.tv .tv-live {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.25em 0.8em;
+  border-radius: 0.5em;
+  background: linear-gradient(180deg, #ff6a5a, #cf2718);
+  box-shadow: 0 3px 8px rgba(0, 20, 50, 0.45);
+  font: 800 calc(var(--row) * 0.5)/1.2 var(--font);
+  letter-spacing: 0.06em;
+}
+.tv-live::before { content: ''; width: 0.6em; height: 0.6em; border-radius: 50%; background: #fff; animation: tv-live 1.4s ease-in-out infinite alternate; }
+@keyframes tv-live { to { opacity: 0.25; } }
+.hud.tv .tv-board {
+  position: relative;
+  display: block;
+  width: calc(var(--row) * 5.8);
+  height: calc(var(--row) * 8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: calc(var(--row) * 0.3);
+  background: rgba(8, 32, 68, 0.72);
+  box-shadow: 0 0 0 2px rgba(217, 241, 255, 0.55), 0 6px 18px rgba(0, 20, 50, 0.4);
+  overflow: hidden;
+}
+/* captions at the foot of the picture, clear of the camels and their riders' names */
+.hud.tv ~ .banner { top: auto; bottom: 5%; }
+.hud.tv ~ .banner .b-main { font-size: clamp(40px, 6.5vw, 140px); }
+.hud.tv ~ .banner.count .b-main, .hud.tv ~ .banner.go .b-main { font-size: clamp(60px, 9vw, 200px); }
+/* a camel that passes another slides past it */
+.tv-board li {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--row);
+  translate: 0 calc(var(--i) * 100%);
+  transition: translate 0.45s ease;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--row) * 0.24);
+  padding: 0 calc(var(--row) * 0.3);
+  font: 600 calc(var(--row) * 0.5)/1 var(--font);
+  color: var(--muted);
+}
+.tv-board li + li { box-shadow: 0 -1px 0 rgba(217, 241, 255, 0.14); }
+.tv-board b { width: 1.1em; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tv-board .cloth { width: 1.7em; height: 1.4em; font-size: 0.85em; }
+.tv-board span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.tv-board .ridden { color: #fff; font-weight: 800; background: rgba(255, 191, 33, 0.3); }
+.tv-board .home b { color: var(--gold-hi); }
+.co-dot.ridden { top: 7px; z-index: 1; width: 22px; height: 22px; margin-left: -11px; background: var(--c); box-shadow: 0 0 0 3px #fff, 0 2px 4px rgba(0, 0, 0, 0.5); }
+
 /* ---- top left */
 .hud-tl { position: absolute; top: var(--gutter); left: var(--gutter); display: grid; justify-items: start; gap: 10px; }
 
@@ -202,7 +282,6 @@
 
 /* phones held upright: stack the top bar, smaller buttons */
 @media (max-width: 640px) {
-  .hud-tc { top: calc(var(--gutter) + 88px); left: var(--gutter); right: var(--gutter); }
   .hud-tr { gap: 6px; }
   .left-pill { transform: none; }
   .left-pill > * { transform: none; }
@@ -251,6 +330,11 @@
 .pos-card sup { margin-top: 8px; font-size: 19px; }
 .pos-card span { margin: 10px 0 0 3px; font-size: 22px; }
 .hud-tc { left: calc(var(--gutter) + 150px); right: calc(var(--gutter) + 190px); max-width: 520px; gap: 8px; }
+/* phones held upright: the bars go across, below the corners */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud-tc { top: calc(var(--gutter) + 58px); left: var(--gutter); right: var(--gutter); }
+  .course { width: calc(100% - 20px); }
+}
 .stamina-pill { padding: 4px 10px; gap: 8px; }
 .sp-ico { width: 18px; height: 18px; }
 .sp-bar { height: 12px; }
@@ -307,7 +391,7 @@
   text-align: center;
   background: radial-gradient(ellipse at 50% 0, rgba(35, 127, 159, 0.95), rgba(18, 47, 83, 0.95));
   box-shadow: 0 0 0 4px #ffd35a, 0 7px 0 #0c233d, 0 18px 40px rgba(8, 22, 51, 0.4);
-  pointer-events: auto;
+  pointer-events: none; /* a swipe may start on the card: only its buttons take a finger */
   animation: fade-in 0.3s ease both;
   z-index: 5;
 }
@@ -321,79 +405,53 @@
 .pt-meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold), var(--gold-hi)); transition: width 0.2s; }
 .pt-skip { padding: 6px 18px; border: 0; border-radius: 99px; font: 800 14px var(--font); text-transform: uppercase; color: #fff; background: rgba(0, 0, 0, 0.3); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3); cursor: pointer; }
 .practice.done .pt-step { color: var(--gold-hi); }
+@media (max-width: 640px) {
+  .practice { top: calc(var(--gutter) + 132px); }
+}
 
-/* ---- practice run: on-screen instructions over the race view (they never block a finger) */
-.pt-demo {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 14%;
-  height: 34%;
-  pointer-events: none;
-  z-index: 4;
-}
-.pd-fingers { position: absolute; inset: 0; }
-.pd-lane { position: absolute; top: 0; bottom: 0; width: 120px; translate: -50% 0; }
-.pd-lane.l { left: 30%; }
-.pd-lane.r { left: 70%; }
-.pd-lane.c { left: 50%; width: 260px; }
-.pd-tip {
-  position: absolute;
-  left: 50%;
-  top: 10%;
-  width: 62px;
-  height: 62px;
-  margin-left: -31px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0 34%, rgba(255, 255, 255, 0.35) 36% 100%);
-  box-shadow: 0 0 0 3px rgba(255, 211, 90, 0.9), 0 6px 18px rgba(0, 20, 60, 0.45);
-}
-/* run: each fingertip swipes down in turn, leaving a trail */
-.pd-fingers.run .pd-tip { animation: pd-swipe 1.1s cubic-bezier(0.5, 0, 0.6, 1) infinite; }
-.pd-fingers.run .pd-lane.r .pd-tip { animation-delay: 0.55s; }
-.pd-fingers.run .pd-tip b {
-  position: absolute;
-  left: 50%;
-  bottom: 50%;
-  width: 14px;
-  height: 0;
-  margin-left: -7px;
-  border-radius: 7px;
-  background: linear-gradient(0deg, rgba(255, 211, 90, 0.8), rgba(255, 211, 90, 0));
-  animation: pd-trail 1.1s cubic-bezier(0.5, 0, 0.6, 1) infinite;
-}
-.pd-fingers.run .pd-lane.r .pd-tip b { animation-delay: 0.55s; }
-@keyframes pd-swipe {
-  0% { transform: translateY(0); opacity: 0; }
-  12% { opacity: 1; }
-  55% { transform: translateY(150%); opacity: 1; }
-  70%, 100% { transform: translateY(170%); opacity: 0; }
-}
-@keyframes pd-trail {
-  0%, 10% { height: 0; }
-  55% { height: 130px; }
-  70%, 100% { height: 150px; opacity: 0; }
-}
-/* pace: fingertips tap in turn, with a ripple */
-.pd-fingers.tap .r .pd-tip, .pd-fingers.tap .r .pd-tip b { animation-delay: .6s; }
-.pd-fingers.tap .pd-tip { top: 40%; animation: pd-tap 1.2s ease-out infinite; }
-.pd-fingers.tap .pd-tip b { position: absolute; inset: -3px; border-radius: 50%; border: 3px solid rgba(255, 211, 90, 0.9); animation: pd-ripple 1.2s ease-out infinite; }
-@keyframes pd-tap {
-  0%, 100% { transform: scale(1); }
-  12% { transform: scale(0.8); }
-  30% { transform: scale(1); }
-}
-@keyframes pd-ripple {
-  0%, 10% { transform: scale(1); opacity: 0; }
-  14% { opacity: 1; }
-  60%, 100% { transform: scale(2.1); opacity: 0; }
-}
-/* drift: one fingertip swipes sideways, left then right */
-.pd-fingers.drift .pd-tip { top: 40%; animation: pd-drift 2s ease-in-out infinite; }
-@keyframes pd-drift {
-  0%, 100% { transform: translateX(-70px); }
-  50% { transform: translateX(70px); }
-}
+/* ---- swipe guides: big neon arrows over the race view (they never block a finger) */
+:root { --neon-l: #2ee6ff; --neon-r: #ff4de0; }
+.swipe-guide { position: absolute; inset: auto 0 9%; pointer-events: none; z-index: 4; }
+.neon-trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pd-moves { position: relative; height: clamp(170px, 32vh, 270px); }
+.pd-lane { position: absolute; top: 0; bottom: 0; display: grid; justify-items: center; align-content: center; gap: 4px; translate: -50% 0; }
+.pd-lane.l { left: 23%; --neon: var(--neon-l); }
+.pd-lane.r { left: 77%; --neon: var(--neon-r); --late: 0.6s; }
+.pd-arrow { grid-area: 1 / 1; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pd-arrow.down { height: clamp(126px, 25vh, 215px); }
+.pd-arrow.point { height: clamp(58px, 11vh, 84px); }
+.pd-arrow.to-l, .pd-arrow.to-r { width: clamp(110px, 32vw, 180px); }
+.pd-arrow .glow { stroke: var(--neon); stroke-width: 17; filter: drop-shadow(0 0 7px var(--neon)) drop-shadow(0 0 16px var(--neon)); }
+.pd-arrow .core { stroke: #fff; stroke-width: 6; }
+.pd-lane em { grid-row: 3; font: 800 clamp(17px, 2.4vw, 22px)/1.1 var(--font); font-style: normal; text-transform: uppercase; color: #fff; text-shadow: 0 0 8px var(--neon), 0 0 3px #06204a, 0 2px 3px #06204a; margin-top: 8px; }
+.pd-caption { width: fit-content; max-width: 90%; margin: 8px auto 0; padding: 8px 18px; border-radius: 99px; font: 800 17px/1.2 var(--font); text-align: center; color: #fff; background: rgba(10, 34, 72, 0.78); }
+.pd-caption:empty { display: none; }
+/* the fingertip on the arrow */
+.pd-tip { grid-area: 1 / 1; align-self: start; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle, #fff 0 36%, rgba(255, 255, 255, 0.4) 38% 100%); box-shadow: 0 0 0 3px var(--neon), 0 0 18px var(--neon); }
+/* swipes: the arrow draws itself under the fingertip, left and right in turn */
+.pd-moves.run .shaft, .pd-moves.drift .shaft { stroke-dasharray: 1 2; animation: pd-draw 1.2s cubic-bezier(0.5, 0, 0.6, 1) var(--late, 0s) infinite both; }
+.pd-moves.run .head, .pd-moves.drift .head { animation: pd-head 1.2s linear var(--late, 0s) infinite both; }
+.pd-moves.run .pd-tip { animation: pd-down 1.2s cubic-bezier(0.5, 0, 0.6, 1) var(--late, 0s) infinite both; }
+.pd-moves.drift .pd-tip { align-self: center; animation: pd-side 1.2s cubic-bezier(0.5, 0, 0.6, 1) var(--late, 0s) infinite both; }
+.pd-moves.drift { --reach: clamp(36px, 11vw, 62px); }
+.pd-moves.drift .l { --way: -1; }
+.pd-moves.drift .r { --way: 1; }
+@keyframes pd-draw { 0% { stroke-dashoffset: 1; opacity: 0; } 8% { opacity: 1; } 50% { stroke-dashoffset: 0; } 78% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pd-head { 0%, 40% { opacity: 0; } 50%, 78% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes pd-down { 0% { translate: 0 0; opacity: 0; } 8% { opacity: 1; } 50% { translate: 0 clamp(82px, 17vh, 150px); opacity: 1; } 65%, 100% { translate: 0 clamp(82px, 17vh, 150px); opacity: 0; } }
+@keyframes pd-side { 0% { translate: calc(var(--way) * -1 * var(--reach)) 0; opacity: 0; } 8% { opacity: 1; } 50% { translate: calc(var(--way) * var(--reach)) 0; opacity: 1; } 65%, 100% { translate: calc(var(--way) * var(--reach)) 0; opacity: 0; } }
+/* taps: the arrow points at the fingertip, which presses with a ripple */
+.pd-moves.pace .pd-arrow { animation: pd-point 1.2s ease-in-out var(--late, 0s) infinite both; }
+.pd-moves.pace .pd-tip { grid-row: 2; animation: pd-tap 1.2s ease-out var(--late, 0s) infinite both; position: relative; }
+.pd-moves.pace .pd-tip b { position: absolute; inset: -3px; border-radius: 50%; border: 5px solid var(--neon); animation: pd-ripple 1.2s ease-out var(--late, 0s) infinite both; }
+@keyframes pd-point { 0%, 60%, 100% { translate: 0 -8px; } 14% { translate: 0 4px; } }
+@keyframes pd-tap { 0%, 34%, 100% { scale: 1; } 14% { scale: 0.78; } }
+@keyframes pd-ripple { 0%, 12% { scale: 1; opacity: 0; } 16% { opacity: 1; } 60%, 100% { scale: 2.2; opacity: 0; } }
+/* the way to ride, on the practice card */
+.pt-foot { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.pt-foot > * { pointer-events: auto; }
+.pt-choice { flex: 0 1 240px; }
+.pt-choice button { flex: 1; min-height: 34px; }
 /* keys: the keys to press */
 .pt-keys:empty { display: none; }
 .pd-keys { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 4px 0 8px; }
@@ -425,7 +483,29 @@
   50% { filter: brightness(1.2); outline: 6px solid rgba(255, 211, 90, 0.85); outline-offset: 4px; }
 }
 @media (max-width: 720px) {
-  .pd-tip { width: 50px; height: 50px; margin-left: -25px; }
   .pd-keys kbd { min-width: 44px; height: 44px; font-size: 22px; }
 }
-.practice.done .pt-skip { visibility: hidden; }
+.practice.done .pt-foot { display: none; }
+.pt-skip { min-height: 34px; }
+/* phones held sideways: a flat card between the bars and the buttons */
+@media (max-height: 520px) and (orientation: landscape) {
+  .practice {
+    top: calc(var(--gutter) + 72px);
+    width: min(460px, calc(100vw - 280px)); /* the swipe arrows stand either side of it */
+    justify-items: start;
+    gap: 4px;
+    padding: 9px 14px 10px;
+    border-radius: 16px;
+    text-align: start;
+  }
+  .pt-kicker, .pt-dots { display: none; }
+  .pt-step { font-size: 16px; }
+  .pt-sub { font-size: 12.5px; }
+  .pt-keys { justify-self: center; }
+  .pt-meter { width: 100%; height: 6px; margin: 3px 0; }
+  .pt-foot { justify-content: space-between; }
+  .swipe-guide .pd-lane.l { left: 74px; }
+  .swipe-guide .pd-lane.r { left: calc(100% - 74px); }
+  .pd-arrow.to-l, .pd-arrow.to-r { width: 106px; }
+  .pd-moves.drift { --reach: 36px; }
+}

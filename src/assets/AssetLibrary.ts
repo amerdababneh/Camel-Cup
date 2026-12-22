@@ -10,7 +10,7 @@ export type ProgressFn = (fraction: number, label: string) => void;
 const BASE = import.meta.env.BASE_URL;
 
 /**
- * Loads every model in the manifest in parallel. Files that fail are logged and come back as null,
+ * Loads models of the manifest in parallel. Files that fail are logged and come back as null,
  * so each system can fall back to its procedural version instead of the whole game failing.
  * Compressed exports (Draco, meshopt, KTX2) are supported, using the decoders copied to public/decoders by `npm install`.
  */
@@ -19,14 +19,15 @@ export class AssetLibrary {
 
   private constructor() {}
 
-  static async load(renderer: WebGLRenderer, onProgress: ProgressFn, onCamel: (model: GLTF | null) => Promise<void>): Promise<AssetLibrary> {
+  static async load(
+    renderer: WebGLRenderer, keys: ModelKey[], onProgress: ProgressFn, onCamel: (model: GLTF | null) => Promise<void>,
+  ): Promise<AssetLibrary> {
     const lib = new AssetLibrary();
     const loader = new GLTFLoader()
       .setDRACOLoader(new DRACOLoader().setDecoderPath(BASE + 'decoders/draco/'))
       .setKTX2Loader(new KTX2Loader().setTranscoderPath(BASE + 'decoders/basis/').detectSupport(renderer))
       .setMeshoptDecoder(MeshoptDecoder);
 
-    const keys = Object.keys(MODELS) as ModelKey[];
     const loaded = new Map<ModelKey, number>();
     const totals = new Map<ModelKey, number>(keys.map((k) => [k, MODELS[k].bytes]));
     let label = MODELS[keys[0]].label;

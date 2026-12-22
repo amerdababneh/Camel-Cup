@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_thuraya_lead1",
+  "start": 0.182,
+  "end": 3.705
+ },
+ {
+  "id": "n_thuraya_lead2",
+  "start": 3.945,
+  "end": 7.652
+ },
+ {
+  "id": "n_thuraya_second1",
+  "start": 7.865,
+  "end": 11.785
+ },
+ {
+  "id": "n_thuraya_second2",
+  "start": 12.025,
+  "end": 15.225
+ },
+ {
+  "id": "n_thuraya_third",
+  "start": 15.869,
+  "end": 18.993
+ },
+ {
+  "id": "n_thuraya_move",
+  "start": 19.153,
+  "end": 22.113
+ },
+ {
+  "id": "n_thuraya_tired",
+  "start": 22.193,
+  "end": 25.473,
+  "held": true
+ },
+ {
+  "id": "n_thuraya_duel",
+  "start": 25.713,
+  "end": 29.393
+ },
+ {
+  "id": "n_thuraya_own",
+  "start": 29.646,
+  "end": 32.179
+ },
+ {
+  "id": "n_thuraya_win",
+  "start": 32.259,
+  "end": 37.939
+ }
+]

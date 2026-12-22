@@ -1,0 +1,27 @@
+[
+ {
+  "id": "welcome_1",
+  "start": 0.174,
+  "end": 6.094
+ },
+ {
+  "id": "welcome_2",
+  "start": 6.414,
+  "end": 10.894
+ },
+ {
+  "id": "welcome_3",
+  "start": 11.214,
+  "end": 15.534
+ },
+ {
+  "id": "welcome_4",
+  "start": 15.854,
+  "end": 19.694
+ },
+ {
+  "id": "welcome_5",
+  "start": 20.204,
+  "end": 22.844
+ }
+]

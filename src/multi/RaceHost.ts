@@ -1,8 +1,8 @@
 import { NO_INPUT, type PlayerInput } from '../input/PlayerInput';
 import type { PeerRoom } from '../net/PeerRoom.js';
 import {
-  MAX_GUESTS, NET_PREFIX, PROTOCOL_VERSION, validateGuest,
-  type HostMsg, type HostPhase, type ResultRow, type SeatView,
+  MAX_GUESTS, NET_PREFIX, PROTOCOL_VERSION, loadingRiders, packCamel, validateGuest,
+  type HostMsg, type HostPhase, type RaceMsg, type RacePhase, type ResultRow, type SeatView,
 } from '../net/protocol';
 import { maxSpeedKmh, maxStamina, type CamelDef } from '../race/field';
 import type { Race, Runner } from '../race/Race';
@@ -23,11 +23,15 @@ export const HOST_TIMES = {
 const SAVE_KEY = 'camel-cup.host.v1';
 const TAB_KEY = 'camel-cup.hostTab';
 
+/** The seat of a host that plays too: a token no phone can have (an empty one is dropped), and what stands in for its phone. */
+const OWN_TOKEN = '';
+const OWN_PEER = 'this screen';
+
 interface Seat {
   post: number;
   token: string;
   name: string;
-  /** Peer id of the phone riding it, null while it is away. */
+  /** Peer id of the phone riding it, null while it is away; `OWN_PEER` when it is ridden on this screen. */
   peer: string | null;
   lostAt: number;
   lastIn: number;
@@ -39,6 +43,10 @@ interface Device {
   lastSeen: number;
   /** Said goodbye on purpose (closed the page): announce "left", not "lost". */
   leaving: boolean;
+  /** The race has loaded on it. */
+  ready: boolean;
+  /** Nothing heard for `HOST_TIMES.silence`: a locked or frozen phone, whose link may still be open. */
+  silent: boolean;
 }
 
 export type NoticeKind = 'joined' | 'lost' | 'left' | 'back';
@@ -66,14 +74,17 @@ interface HostSave {
 
 /**
  * The race screen's side of multiplayer: opens the room, keeps who rides which camel, takes the
- * phones' riding input and sends each phone its own race view. It never runs the race itself:
+ * phones' riding input and sends every phone the race as it stands. It never runs the race itself:
  * the game asks `isRidden(post)` and `inputFor(post)` every frame, so a phone that drops is ridden
  * by the computer from the next frame on, and gets its camel back as soon as it returns.
+ * The host can ride too (`ride`): its camel is a seat like any other, whose input the game reads itself.
  */
 export class RaceHost {
   phase: HostPhase = 'lobby';
   code = '';
   url = '';
+  /** Start has been pressed, and the race waits for the phones it is still loading on. */
+  waiting = false;
   private room: PeerRoom | null = null;
   private readonly devices = new Map<string, Device>();
   private readonly seats = new Map<number, Seat>();
@@ -97,7 +108,8 @@ export class RaceHost {
     const now = performance.now();
     for (const s of resume?.seats ?? []) {
       if (s.post < 1 || s.post > field.length) continue;
-      this.seats.set(s.post, { post: s.post, token: s.token, name: s.name, peer: null, lostAt: now, lastIn: 0, input: NO_INPUT });
+      const peer = s.token === OWN_TOKEN ? OWN_PEER : null;
+      this.seats.set(s.post, { post: s.post, token: s.token, name: s.name, peer, lostAt: now, lastIn: 0, input: NO_INPUT });
       this.names.set(s.token, s.name);
     }
     try {
@@ -116,7 +128,7 @@ export class RaceHost {
           this.save();
           this.on.room(code, this.url);
         },
-        join: (id: string) => this.devices.set(id, { token: null, lastSeen: performance.now(), leaving: false }),
+        join: (id: string) => this.devices.set(id, { token: null, lastSeen: performance.now(), leaving: false, ready: false, silent: false }),
         message: (id: string, msg: unknown) => this.message(id, msg),
         leave: (id: string) => this.drop(id),
         error: (e: { type?: string; message?: string }) => this.on.error(e.type ?? e.message ?? 'error'),
@@ -150,6 +162,7 @@ export class RaceHost {
 
   setField(field: CamelDef[]) {
     this.field = field;
+    for (const [id, d] of this.devices) if (d.token) this.fieldTo(id);
     this.lobby();
   }
 
@@ -161,15 +174,43 @@ export class RaceHost {
 
   setPhase(p: HostPhase) {
     this.phase = p;
+    this.waiting = false;
     for (const s of this.seats.values()) s.input = NO_INPUT;
     this.lobby();
+  }
+
+  /** Hold the start until every rider's phone has the race (see `allLoaded`). */
+  hold() {
+    this.waiting = true;
+    this.changed();
+  }
+
+  /** The race has loaded on every connected rider's phone; one that has dropped is not waited for. */
+  get allLoaded(): boolean {
+    return !loadingRiders(this.seatViews()).length;
   }
 
   get riderCount() {
     return this.seats.size;
   }
 
-  /** A phone is riding this camel right now (connected). */
+  /** The camel ridden on this screen; 0 while the host only shows the race. */
+  get ownPost(): number {
+    return this.seatOf(OWN_TOKEN)?.post ?? 0;
+  }
+
+  /** The host rides camel `post` as `name`, if nobody else has it, or gives its camel back (0). */
+  ride(post: number, name: string) {
+    this.names.set(OWN_TOKEN, name);
+    this.pick(OWN_TOKEN, OWN_PEER, post);
+  }
+
+  /** The host rides under this name from now on. */
+  rename(name: string) {
+    this.nameTo(OWN_TOKEN, name);
+  }
+
+  /** Somebody is riding this camel right now: its phone is connected, or it is the host's own. */
   isRidden(post: number): boolean {
     return !!this.seats.get(post)?.peer;
   }
@@ -202,32 +243,18 @@ export class RaceHost {
         stars: overall(d),
         rider: s?.name ?? null,
         online: !!s?.peer,
+        ready: !!s?.peer && (s.peer === OWN_PEER || !!this.devices.get(s.peer)?.ready),
       };
     });
   }
 
-  /** Each rider's own view of the race: about 10 times a second from the game loop. */
-  sendTicks(race: Race, count: number) {
-    if (!this.room) return;
-    const st = race.standings();
-    for (const s of this.seats.values()) {
-      if (!s.peer) continue;
-      const r = race.runners[s.post - 1];
-      if (!r) continue;
-      this.room.send(s.peer, {
-        t: 'tick',
-        count,
-        place: r.finished ? r.place : st.indexOf(r) + 1,
-        of: race.runners.length,
-        toGo: Math.max(0, Math.round(race.distance - r.dist)),
-        energy: Math.round(r.energy * 100) / 100,
-        spent: r.spent,
-        mode: r.mode,
-        speed: Math.round(r.speed * 3.6),
-        finished: r.finished,
-        ai: !r.human,
-      } satisfies HostMsg);
-    }
+  /** The race as it stands, to every rider's phone: 20 times a second from the game loop (`rate` 0: it is paused). */
+  sendRace(race: Race, phase: RacePhase, phaseT: number, rate: number) {
+    const msg: RaceMsg = {
+      t: 'race', at: Math.round(performance.now()), phase, phaseT: Math.round(phaseT * 100) / 100, time: Math.round(race.time * 100) / 100, rate,
+      camels: race.runners.map(packCamel),
+    };
+    for (const s of this.seats.values()) if (s.peer && s.peer !== OWN_PEER) this.room?.send(s.peer, msg satisfies HostMsg);
   }
 
   sendResults(order: Runner[]) {
@@ -254,6 +281,7 @@ export class RaceHost {
     const dev = this.devices.get(id);
     if (!dev) return;
     dev.lastSeen = performance.now();
+    if (dev.silent) this.wake(id, dev);
     const m = validateGuest(raw);
     if (!m) return;
     if (m.t === 'ping') return this.room?.send(id, { t: 'pong', at: m.at } satisfies HostMsg);
@@ -264,18 +292,17 @@ export class RaceHost {
       case 'leaving':
         dev.leaving = true;
         return;
-      case 'name': {
-        this.names.set(token, m.name);
-        const s = this.seatOf(token);
-        if (s) s.name = m.name;
-        return this.changed();
-      }
+      case 'name':
+        return this.nameTo(token, m.name);
       case 'pick':
         if (this.phase !== 'lobby') return this.lobbyTo(id);
         return this.pick(token, id, m.post);
       case 'start':
         if (this.phase === 'lobby' && this.captainToken() === token && this.seats.size > 0) this.on.start();
         return;
+      case 'ready':
+        dev.ready = true;
+        return this.changed();
       case 'in': {
         const s = this.seatOf(token);
         if (!s || s.peer !== id) return;
@@ -296,6 +323,7 @@ export class RaceHost {
     dev.token = token;
     if (name) this.names.set(token, name);
     this.room?.send(id, { t: 'welcome', v: PROTOCOL_VERSION, code: this.code } satisfies HostMsg);
+    this.fieldTo(id);
     const s = this.seatOf(token);
     if (s) {
       const wasAway = !s.peer;
@@ -304,6 +332,13 @@ export class RaceHost {
       s.lastIn = 0;
       if (wasAway) this.on.notice('back', s.name, s.post);
     }
+    this.changed();
+  }
+
+  private nameTo(token: string, name: string) {
+    this.names.set(token, name);
+    const s = this.seatOf(token);
+    if (s) s.name = name;
     this.changed();
   }
 
@@ -320,15 +355,20 @@ export class RaceHost {
     const name = this.names.get(token) || `Rider ${post}`;
     const isNew = !mine;
     this.seats.set(post, { post, token, name, peer: id, lostAt: 0, lastIn: 0, input: NO_INPUT });
-    if (isNew) this.on.notice('joined', name, post);
+    if (isNew && id !== OWN_PEER) this.on.notice('joined', name, post);
     this.changed();
   }
 
-  /** A link closed (or went silent). Mid-race the computer takes the camel from the next frame. */
+  /** A link closed. */
   private drop(id: string) {
     const dev = this.devices.get(id);
     if (!dev) return;
     this.devices.delete(id);
+    this.away(id, dev);
+  }
+
+  /** A phone is gone, for now or for good. Mid-race the computer takes its camel from the next frame. */
+  private away(id: string, dev: Device) {
     const s = dev.token ? this.seatOf(dev.token) : undefined;
     if (s && s.peer === id) {
       s.peer = null;
@@ -339,11 +379,25 @@ export class RaceHost {
     this.changed();
   }
 
+  /** A silent phone speaks again on the same link (unlocked, or done loading): it gets its camel back. */
+  private wake(id: string, dev: Device) {
+    dev.silent = false;
+    const s = dev.token ? this.seatOf(dev.token) : undefined;
+    if (s && !s.peer) {
+      s.peer = id;
+      s.lastIn = 0;
+      this.on.notice('back', s.name, s.post);
+    }
+    this.changed();
+  }
+
   /** Every second: silent phones count as dropped; in the lobby, camels held too long are freed. */
   private housekeeping() {
     const now = performance.now();
     for (const [id, d] of this.devices) {
-      if (now - d.lastSeen > HOST_TIMES.silence) this.drop(id);
+      if (d.silent || now - d.lastSeen <= HOST_TIMES.silence) continue;
+      d.silent = true;
+      this.away(id, d);
     }
     if (this.phase !== 'lobby') return;
     let freed = false;
@@ -365,14 +419,20 @@ export class RaceHost {
 
   /** The first connected phone (in join order) can start the race from the sofa. */
   private captainToken(): string | null {
-    for (const d of this.devices.values()) if (d.token) return d.token;
+    for (const d of this.devices.values()) if (d.token && !d.silent) return d.token;
     return null;
   }
 
   private changed() {
+    if (!this.seats.size) this.waiting = false; // nobody left to start for
     this.save();
     this.lobby();
     this.on.change();
+  }
+
+  /** The camels of the next race: the phone builds the same ones. */
+  private fieldTo(id: string) {
+    this.room?.send(id, { t: 'field', camels: this.field } satisfies HostMsg);
   }
 
   /** Send every phone the lobby as it sees it (its own camel, captain or not). */
@@ -390,6 +450,7 @@ export class RaceHost {
       seats: this.seatViews(),
       you: this.seatOf(d.token)?.post ?? 0,
       captain: this.captainToken() === d.token,
+      waiting: this.waiting,
     } satisfies HostMsg);
   }
 

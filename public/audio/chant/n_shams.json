@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_shams_lead1",
+  "start": 0.183,
+  "end": 3.463
+ },
+ {
+  "id": "n_shams_lead2",
+  "start": 3.703,
+  "end": 6.876
+ },
+ {
+  "id": "n_shams_second1",
+  "start": 6.983,
+  "end": 10.503
+ },
+ {
+  "id": "n_shams_second2",
+  "start": 10.823,
+  "end": 13.783
+ },
+ {
+  "id": "n_shams_third",
+  "start": 14.417,
+  "end": 17.143
+ },
+ {
+  "id": "n_shams_move",
+  "start": 17.303,
+  "end": 19.943
+ },
+ {
+  "id": "n_shams_tired",
+  "start": 20.023,
+  "end": 23.063,
+  "held": true
+ },
+ {
+  "id": "n_shams_duel",
+  "start": 23.143,
+  "end": 26.183
+ },
+ {
+  "id": "n_shams_own",
+  "start": 27.706,
+  "end": 29.466
+ },
+ {
+  "id": "n_shams_win",
+  "start": 29.546,
+  "end": 34.186
+ }
+]

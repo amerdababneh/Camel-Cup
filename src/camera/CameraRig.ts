@@ -1,9 +1,15 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { TRACK } from '../config';
 import type { Car } from '../cars/CarFleet';
 import type { Runner } from '../race/Race';
+import { VIEWS, groupShot } from './groupShot';
 
-export type CamMode = 'menu' | 'gate' | 'chase' | 'side' | 'tv' | 'finish' | 'results';
+/**
+ * The cameras of a multiplayer broadcast (see game/Broadcast): four moving shots of a group (see VIEWS), over a
+ * rider's shoulder, a cameraman at the rail, and the long lens beyond the finish line.
+ */
+export type TvMode = keyof typeof VIEWS | 'ride' | 'rail' | 'line';
+export type CamMode = 'menu' | 'gate' | 'chase' | 'side' | 'tv' | 'finish' | 'results' | TvMode;
 
 export const CAM_LABEL: Record<CamMode, string> = {
   menu: '',
@@ -13,16 +19,20 @@ export const CAM_LABEL: Record<CamMode, string> = {
   tv: 'TV cam',
   finish: 'Finish cam',
   results: '',
+  riders: '', abreast: '', front: '', crane: '', ride: '', rail: '', line: '',
 };
 
 /** How far the sun's shadow box reaches around the camera target in each shot. */
 export const SHADOW_RADIUS: Record<CamMode, number> = {
   menu: 45, gate: 45, chase: 55, side: 45, tv: 90, finish: 55, results: 30,
+  riders: 55, abreast: 55, front: 55, crane: 80, ride: 55, rail: 55, line: 60,
 };
 
 export interface CamContext {
   focus?: Runner; // undefined while the field is being built
   runners: Runner[];
+  /** Multiplayer broadcast: the camels this shot is about, the main one first. */
+  subjects: Runner[];
   leader?: Runner;
   playerCar?: Car;
   startZ: number;
@@ -30,6 +40,9 @@ export interface CamContext {
   phaseT: number;
   time: number;
 }
+
+/** The field of view (degrees) that fills the picture with `half` metres either side of the centre at `dist`. */
+const lens = (half: number, dist: number, min: number, max: number) => MathUtils.clamp(MathUtils.radToDeg(2 * Math.atan(half / dist)), min, max);
 
 /**
  * Each mode produces an anchor (follows the action, unsmoothed) plus position/look offsets
@@ -47,12 +60,19 @@ export class CameraRig {
   private readonly dLook = new Vector3();
   private fov = 45;
   private cut = true;
+  private glide = false;
+  private readonly from = new Vector3();
+  private readonly middle = new Vector3();
   /** Camera shake on the chase shot (player setting). */
   shake = true;
   private readonly menuAnchor = new Vector3();
   private menuInit = false;
   /** Start-line pull-back of the ride camera: 1 wide and high until the off, then glides in to 0. */
   private startPull = 1;
+  /** Seconds since the broadcast's last cut. */
+  private shotT = 0;
+  /** Where along the course the cameraman at the rail stands. */
+  private spot = 0;
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(45, aspect, 0.1, 20000);
@@ -70,14 +90,29 @@ export class CameraRig {
     }
   }
 
+  /** Cut to a new shot, also when it is the same kind as the one before. */
+  cutTo(m: CamMode) {
+    this.mode = m;
+    this.cut = true;
+  }
+
+  /** Change shot without a cut: the camera flies on from where it is. */
+  glideTo(m: CamMode) {
+    this.mode = m;
+    this.glide = true;
+  }
+
   update(dt: number, ctx: CamContext) {
     const a = this.anchor;
+    this.from.copy(a);
     const fr = ctx.focus;
     const speedK = fr ? Math.min(1, fr.speed / 13) : 0;
     let fov = 45;
     let kPos = 4;
     let kLook = 8;
+    let kFov = 3;
     const mode = !fr && this.mode !== 'gate' ? 'menu' : this.mode;
+    this.shotT = this.cut || this.glide ? 0 : this.shotT + dt;
 
     switch (mode) {
       case 'menu': {
@@ -154,6 +189,47 @@ export class CameraRig {
         kPos = 2; kLook = 3;
         break;
       }
+      case 'riders':
+      case 'abreast':
+      case 'front':
+      case 'crane': {
+        const view = VIEWS[mode];
+        groupShot(view, this.shotT, ctx.subjects, ctx.startZ, this.camera.aspect, a, this.dPos, this.dLook);
+        fov = view.fov; kPos = 3; kLook = 3;
+        break;
+      }
+      case 'ride': {
+        // over the rider's shoulder, the field ahead
+        a.copy(ctx.subjects[0].pos);
+        this.dPos.set(1.7, 3.3, -5.8);
+        this.dLook.set(-0.4, 1.9, 9);
+        fov = 50; kPos = 8; kLook = 8;
+        break;
+      }
+      case 'rail': {
+        // stands just outside the left rail as the camels come up to him, and pans with them as they run by
+        const group = this.groupAt(ctx.subjects);
+        if (this.cut) {
+          this.spot = group.z + 36;
+          const sign = MathUtils.euclideanModulo(this.spot, 100); // a "metres to go" board this far behind him
+          if (sign < 25) this.spot += 25 - sign; // would be in the way
+        }
+        a.set(0, 0, this.spot);
+        this.dPos.set(TRACK.width / 2 + 2.2, 2.6, 0);
+        this.dLook.copy(group).sub(a).setY(1.7);
+        fov = lens(4.4, Math.min(...ctx.subjects.map((r) => this.camera.position.distanceTo(r.pos))), 13, 46);
+        kPos = 30; kLook = 10; kFov = 20;
+        break;
+      }
+      case 'line': {
+        // beyond the finish, looking back up the run-in at the camels coming home
+        a.set(0, 0, 0);
+        this.dPos.set(-2, 4.6, 27);
+        this.dLook.copy(this.groupAt(ctx.subjects)).setY(1.8);
+        fov = lens(6.5, this.dLook.distanceTo(this.dPos), 6, 24);
+        kPos = 30; kLook = 6;
+        break;
+      }
       case 'finish': {
         a.set(0, 0, 0);
         this.dPos.set(TRACK.width / 2 + 6.5, 5.2, 12); // past the line looking back, wide of the gantry pillar
@@ -173,6 +249,12 @@ export class CameraRig {
       }
     }
 
+    if (this.glide) {
+      // the offsets hang on a new anchor now: keep the camera where it was
+      this.posOff.add(this.from).sub(a);
+      this.lookOff.add(this.from).sub(a);
+      this.glide = false;
+    }
     if (this.cut) {
       this.posOff.copy(this.dPos);
       this.lookOff.copy(this.dLook);
@@ -181,7 +263,7 @@ export class CameraRig {
     } else {
       this.posOff.lerp(this.dPos, 1 - Math.exp(-kPos * dt));
       this.lookOff.lerp(this.dLook, 1 - Math.exp(-kLook * dt));
-      this.fov += (fov - this.fov) * (1 - Math.exp(-3 * dt));
+      this.fov += (fov - this.fov) * (1 - Math.exp(-kFov * dt));
     }
 
     const cam = this.camera;
@@ -198,5 +280,22 @@ export class CameraRig {
       cam.fov = this.fov;
       cam.updateProjectionMatrix();
     }
+  }
+
+  /** The middle of a group of camels. */
+  private groupAt(group: Runner[]): Vector3 {
+    const at = this.middle.set(0, 0, 0);
+    for (const r of group) at.add(r.pos);
+    return at.divideScalar(group.length);
+  }
+
+  /** Where a point `height` above `ground` is on screen, 0..1 from the top left; `off` when it is out of the picture. */
+  toScreen(ground: Vector3, height: number): { x: number; y: number; off: boolean } {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const p = this.from.copy(ground).setY(ground.y + height).applyMatrix4(cam.matrixWorldInverse);
+    if (p.z > -1) return { x: p.x < 0 ? 0 : 1, y: 1, off: true }; // behind the camera
+    p.applyMatrix4(cam.projectionMatrix);
+    return { x: (p.x + 1) / 2, y: (1 - p.y) / 2, off: Math.abs(p.x) > 1 || Math.abs(p.y) > 1 };
   }
 }

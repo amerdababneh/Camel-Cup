@@ -36,11 +36,11 @@ export class SettingsView {
     <div class="set-grid">
       ${tile('i-note', 'Ambience', sw('set-ambience'), 'Crowd, wind and engines')}
       ${tile('i-sound', 'Sound effects', sw('set-sfx'), 'Horns, hooves and countdown')}
-      ${tile('i-mic', 'Commentary', sw('set-commentary'), 'Arabic race caller')}
+      ${tile('i-mic', 'Commentary', sw('set-commentary'), 'Arabic race caller', 'set-commentary-tile')}
       ${tile('i-globe', 'Language', seg('set-lang', 'Language', [['ar', 'العربية', 'ar'], ['en', 'English', 'en']]))}
       ${tile('i-sparkle', 'Graphics', seg('set-quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]))}
       ${tile('i-hand', 'Controls', seg('set-controls', 'Controls', [['fingers', 'Two-finger'], ['easy', 'Easy']]), 'Alternate taps to pace, swipe down to run')}
-      ${tile('i-camera', 'Camera', seg('set-camera', 'Camera', [['chase', 'Chase'], ['side', 'Side'], ['tv', 'TV']]))}
+      ${tile('i-camera', 'Camera', seg('set-camera', 'Camera', [['chase', 'Chase'], ['side', 'Side'], ['tv', 'TV']]), '', 'set-camera-tile')}
       ${tile('i-keys', 'Key hints', sw('set-hints'))}
       ${tile('i-shake', 'Camera shake', sw('set-shake'))}
       ${tile('i-expand', 'Full screen', sw('set-full'), '', 'set-full-tile')}
@@ -95,9 +95,12 @@ export class SettingsView {
     return !$('settings').classList.contains('hidden');
   }
 
-  show(settings: Settings, on: SettingsHandlers) {
+  /** In a multiplayer room the TV director picks the cameras of a host that only shows the race, and only the host's screen has the race caller. */
+  show(settings: Settings, on: SettingsHandlers, room: 'host' | 'guest' | null = null) {
     this.settings = settings;
     this.on = on;
+    $('set-camera-tile').hidden = room === 'host';
+    $('set-commentary-tile').hidden = room === 'guest';
     this.sync();
     show('settings', true);
   }

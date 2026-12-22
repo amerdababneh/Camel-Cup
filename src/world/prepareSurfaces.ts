@@ -25,15 +25,28 @@ function prepare<K extends keyof Generated>(key: K) {
 // The baked files are lossless and receive content-hashed URLs in production.
 const tiles = import.meta.glob<string>('../../assets/surfaces/*.webp', { eager: true, query: '?url', import: 'default' });
 
-async function tile(name: string, size: number) {
-  const image = new Image();
-  image.src = tiles['../../assets/surfaces/' + name + '.webp'];
-  await image.decode();
-  if (image.naturalWidth !== size || image.naturalHeight !== size) throw new Error('Unexpected tile dimensions');
+// Safari before 17 can't turn a bitmap the right way up (the same check as three's GLTFLoader)
+const oldSafari = Number(/^((?!chrome|android).)*safari/i.test(navigator.userAgent) && navigator.userAgent.match(/Version\/(\d+)/)?.[1]) || Infinity;
+const bitmaps = typeof createImageBitmap === 'function' && oldSafari >= 17;
+
+/** A tile ready to upload: decoded and turned the right way up off the main thread, where a big one takes a phone half a second. */
+async function tile(name: string, size: number): Promise<ImageBitmap | HTMLImageElement> {
+  const src = tiles['../../assets/surfaces/' + name + '.webp'];
+  let image: ImageBitmap | HTMLImageElement;
+  if (bitmaps) {
+    const file = await fetch(src);
+    if (!file.ok) throw new Error(`HTTP ${file.status}`);
+    image = await createImageBitmap(await file.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  } else {
+    image = new Image();
+    image.src = src;
+    await image.decode();
+  }
+  if (image.width !== size || image.height !== size) throw new Error('Unexpected tile dimensions');
   return image;
 }
 
-async function loadTiles<K extends Exclude<keyof Generated, 'terrain'>>(key: K, load: () => Promise<Surfaces[K]>): Promise<Surfaces[K]> {
+async function loadTiles<K extends Exclude<keyof Generated, 'terrain' | 'rocks'>>(key: K, load: () => Promise<Surfaces[K]>): Promise<Surfaces[K]> {
   // On slower links, generating locally can finish before 5 MB of tiles would arrive.
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } };
   const limited = connection?.saveData || (connection?.effectiveType && connection.effectiveType !== '4g');
@@ -48,8 +61,9 @@ async function loadTiles<K extends Exclude<keyof Generated, 'terrain'>>(key: K, 
 }
 
 export async function prepareSurfaces(): Promise<Surfaces> {
-  const [terrain, track, landscape, asphalt] = await Promise.all([
+  const [terrain, rocks, track, landscape, asphalt] = await Promise.all([
     prepare('terrain'),
+    prepare('rocks'),
     loadTiles('track', async () => {
       const [map, normalMap] = await Promise.all([tile('track', 1024), tile('relief', 1024)]);
       return { map, normalMap };
@@ -63,5 +77,5 @@ export async function prepareSurfaces(): Promise<Surfaces> {
       return { grain, roads: [left, right] };
     }),
   ]);
-  return { terrain, track, landscape, asphalt };
+  return { terrain, rocks, track, landscape, asphalt };
 }

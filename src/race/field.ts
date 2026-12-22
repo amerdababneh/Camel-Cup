@@ -35,11 +35,10 @@ export function cruiseEffort(d: Pick<CamelDef, 'topSpeed' | 'stamina'>, budget: 
 }
 
 const NAMES: [string, string, string][] = [
-  ['Barq', 'Lightning', 'برق'], ['Shaheen', 'Falcon', 'شاهين'], ['Sahm', 'Arrow', 'سهم'], ['Reeh', 'Wind', 'ريح'], ['Asifa', 'Storm', 'عاصفة'],
-  ['Ghazal', 'Gazelle', 'غزال'], ['Sarab', 'Mirage', 'سراب'], ['Hilal', 'Crescent', 'هلال'], ['Thuraya', 'Pleiades', 'ثريا'], ['Layl', 'Night', 'ليل'],
-  ['Dhahab', 'Gold', 'ذهب'], ['Rimal', 'Sands', 'رمال'], ['Naseem', 'Breeze', 'نسيم'], ['Saqr', 'Hawk', 'صقر'], ['Suhail', 'Canopus', 'سهيل'],
-  ['Fajr', 'Dawn', 'فجر'], ['Jamra', 'Ember', 'جمرة'], ['Lulwa', 'Pearl', 'لؤلؤة'], ['Shams', 'Sun', 'شمس'], ['Qamar', 'Moon', 'قمر'],
-  ['Najm', 'Star', 'نجم'], ["Zawba'a", 'Whirlwind', 'زوبعة'], ['Wahaj', 'Glow', 'وهج'], ['Sayl', 'Torrent', 'سيل'],
+  ['Barq', 'Lightning', 'برق'], ['Shaheen', 'Falcon', 'شاهين'], ['Sahm', 'Arrow', 'سهم'], ['Asifa', 'Storm', 'عاصفة'],
+  ['Ghazal', 'Gazelle', 'غزال'], ['Sarab', 'Mirage', 'سراب'], ['Hilal', 'Crescent', 'هلال'], ['Thuraya', 'Pleiades', 'ثريا'],
+  ['Dhahab', 'Gold', 'ذهب'], ['Rimal', 'Sands', 'رمال'], ['Suhail', 'Canopus', 'سهيل'], ['Fajr', 'Dawn', 'فجر'],
+  ['Jamra', 'Ember', 'جمرة'], ['Lulwa', 'Pearl', 'لؤلؤة'], ['Shams', 'Sun', 'شمس'], ['Qamar', 'Moon', 'قمر'],
 ];
 
 /** Racing dromedary coats: cream (wadha), pale gold, sandy, honey, red (hamra), chestnut, grey-beige, ash, dark brown, near black. */

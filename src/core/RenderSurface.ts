@@ -28,6 +28,7 @@ export class RenderSurface {
     this.pixelRatio = this.maxPixelRatio;
     // the canvas's own MSAA (chosen once: a context can't change it; a Graphics switch to or from Low applies it on the next load)
     const renderer = new WebGLRenderer({ antialias: q.msaa > 0, powerPreference: 'high-performance' });
+    renderer.debug.checkShaderErrors = import.meta.env.DEV; // asking makes the page wait for every shader in turn
     renderer.setPixelRatio(this.pixelRatio);
     renderer.setSize(innerWidth, innerHeight);
     renderer.toneMapping = ACESFilmicToneMapping;

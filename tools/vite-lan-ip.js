@@ -13,14 +13,14 @@ export function findLanIp() {
 
 /** @returns {import('vite').Plugin} */
 export function lanIp() {
-  return {
-    name: 'orbit-lan-ip',
-    configureServer(server) {
-      server.middlewares.use('/__lan_ip', (_req, res) => {
-        res.setHeader('Content-Type', 'application/json');
-        res.setHeader('Cache-Control', 'no-store');
-        res.end(JSON.stringify({ ip: findLanIp() }));
-      });
-    },
+  /** @param {{ middlewares: import('vite').Connect.Server }} server */
+  const serve = ({ middlewares }) => {
+    middlewares.use('/__lan_ip', (_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(JSON.stringify({ ip: findLanIp() }));
+    });
   };
+  // `vite preview` as well: phones load the finished build much faster than the dev server's
+  return { name: 'orbit-lan-ip', configureServer: serve, configurePreviewServer: serve };
 }

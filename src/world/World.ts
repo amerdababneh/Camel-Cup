@@ -64,7 +64,7 @@ export interface World {
 }
 
 export async function buildWorld(
-  scene: Scene, renderer: WebGLRenderer, assets: WorldAssets, quality: Quality,
+  scene: Scene, renderer: WebGLRenderer, assets: WorldAssets, quality: Quality, dancers: boolean,
   checkpoint: (fraction: number) => Promise<void>,
 ): Promise<World> {
   await checkpoint(0.84);
@@ -78,7 +78,6 @@ export async function buildWorld(
     statics.push(...objs);
   };
   await checkpoint(0.85);
-  add(...mountains());
   add(...rails(), finishGantry(), ...hoardings(), ...distanceSigns());
   const gate = startGate();
   scene.add(gate.group);
@@ -106,7 +105,7 @@ export async function buildWorld(
   // camels and cars stay in the live one)
   await checkpoint(0.89);
   const surfaces = await assets.surfaces;
-  add(...farRanges(surfaces.terrain.ranges, quality === 'low' ? 0.6 : 1));
+  add(...mountains(surfaces.rocks), ...farRanges(surfaces.terrain.ranges, quality === 'low' ? 0.6 : 1));
   add(buildGround(surfaces), ...buildSurfaces(surfaces, {
     left: [[Z0, VENUE.area.z0 - 4], [VENUE.area.z1 + 4, Z1]],
     right: [[Z0, VENUE.screen.z - 14], [VENUE.park.z1 + 12, Z1]],
@@ -120,7 +119,7 @@ export async function buildWorld(
   // razfa troupe with rifles in front of the majlis
   // (low quality keeps the front line and the soloists)
   const spots = performerSpots().filter((s) => q.crowdDensity > 0.5 || s.role === 'solo' || s.row === 0);
-  const troupe = assets.people.length ? new Performers(assets.people[0], assets.rifle, spots) : null;
+  const troupe = dancers && assets.people.length ? new Performers(assets.people[0], assets.rifle, spots) : null;
   if (troupe) scene.add(troupe.group);
 
   return {

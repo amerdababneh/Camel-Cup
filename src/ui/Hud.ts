@@ -10,6 +10,7 @@ import { PracticeView } from './PracticeView';
 import { RaceHud } from './RaceHud';
 import { ResultsView } from './ResultsView';
 import { SettingsView } from './SettingsView';
+import { SwipeGuide } from './SwipeGuide';
 import { TouchControls } from './TouchControls';
 
 export type { HomeHandlers } from './HomeView';
@@ -18,6 +19,9 @@ export type { MenuHandlers } from './MenuView';
 export type { PauseHandlers } from './PauseView';
 export type { ResultsHandlers } from './ResultsView';
 export type { SettingsHandlers } from './SettingsView';
+
+/** The screens around a race: a rider's phone in a room has its own (see pad/Pad) and leaves these out. */
+const AROUND = [Loader, MenuView, LobbyView, HomeView] as const;
 
 /**
  * Mounts every UI view into the root once and exposes them by role.
@@ -35,10 +39,14 @@ export class Hud {
   readonly results = new ResultsView();
   readonly settings: SettingsView;
   readonly touch = new TouchControls();
-  readonly practice = new PracticeView();
+  readonly guide = new SwipeGuide();
+  readonly practice = new PracticeView(this.guide);
 
-  constructor(root: HTMLElement) {
-    root.innerHTML = [Loader, RaceHud, Messages, MenuView, LobbyView, HomeView, PauseView, SettingsView, ResultsView, TouchControls, PracticeView].map((v) => v.template).join('\n');
+  constructor(root: HTMLElement, raceOnly = false) {
+    root.innerHTML = [Loader, RaceHud, Messages, MenuView, LobbyView, HomeView, PauseView, SettingsView, ResultsView, TouchControls, SwipeGuide, PracticeView]
+      .filter((v) => !raceOnly || !(AROUND as readonly unknown[]).includes(v))
+      .map((v) => v.template)
+      .join('\n');
     this.root = root;
     this.loader = new Loader();
     this.settings = new SettingsView();

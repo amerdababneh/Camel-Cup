@@ -1,0 +1,53 @@
+[
+ {
+  "id": "n_fajr_lead1",
+  "start": 0.406,
+  "end": 3.7
+ },
+ {
+  "id": "n_fajr_lead2",
+  "start": 3.86,
+  "end": 6.98
+ },
+ {
+  "id": "n_fajr_second1",
+  "start": 7.3,
+  "end": 10.82
+ },
+ {
+  "id": "n_fajr_second2",
+  "start": 10.98,
+  "end": 14.18
+ },
+ {
+  "id": "n_fajr_third",
+  "start": 14.712,
+  "end": 17.618
+ },
+ {
+  "id": "n_fajr_move",
+  "start": 17.725,
+  "end": 20.045
+ },
+ {
+  "id": "n_fajr_tired",
+  "start": 20.205,
+  "end": 23.245,
+  "held": true
+ },
+ {
+  "id": "n_fajr_duel",
+  "start": 23.325,
+  "end": 26.445
+ },
+ {
+  "id": "n_fajr_own",
+  "start": 27.238,
+  "end": 29.725
+ },
+ {
+  "id": "n_fajr_win",
+  "start": 29.885,
+  "end": 34.605
+ }
+]

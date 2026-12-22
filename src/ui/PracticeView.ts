@@ -1,7 +1,9 @@
 import { tr } from '../i18n/locale';
 import type { Gesture } from '../input/TwoFinger';
 import type { RunMode } from '../input/PlayerInput';
-import { $, show } from './dom';
+import type { Controls } from '../settings';
+import { $, segmented, show } from './dom';
+import type { SwipeGuide } from './SwipeGuide';
 
 /** How the player rides: two fingers on the screen, the PACE / RUN buttons, or a keyboard. */
 export type Scheme = 'fingers' | 'buttons' | 'keys';
@@ -48,30 +50,40 @@ export class PracticeView {
   <div class="pt-keys" id="pt-keys"></div>
   <div class="pt-meter"><i id="pt-meter"></i></div>
   <div class="pt-dots" id="pt-dots"><i></i><i></i><i></i></div>
-  <button class="pt-skip" id="pt-skip">Skip</button>
-</div>
-<div id="pt-demo" class="pt-demo hidden" aria-hidden="true"></div>`;
+  <div class="pt-foot"><div class="seg pt-choice hidden" id="pt-choice"></div><button class="pt-skip" id="pt-skip">Skip</button></div>
+</div>`;
 
   private scheme: Scheme = 'keys';
   private step: Step = 'run';
   private progress = 0;
   private hold = 0;
+  private pick: (c: Controls) => void = () => {};
+
+  constructor(private readonly guide: SwipeGuide) {}
 
   get active() {
     return !$('practice').classList.contains('hidden');
   }
 
-  start(scheme: Scheme) {
+  /** `pick`: the rider chose the other way to ride on the card (touch screens only). */
+  start(scheme: Scheme, pick: (c: Controls) => void) {
     this.scheme = scheme;
+    this.pick = pick;
     $('pt-skip').onclick = () => this.go('done');
     show('practice', true);
-    show('pt-demo', true);
     this.go('run');
+  }
+
+  /** The controls changed, on the card or in Settings: teach the same step the new way. */
+  setScheme(scheme: Scheme) {
+    if (scheme === this.scheme) return;
+    this.scheme = scheme;
+    if (this.active) this.go(this.step);
   }
 
   hide() {
     show('practice', false);
-    show('pt-demo', false);
+    this.guide.hide();
     delete $('touch').dataset.coach;
   }
 
@@ -124,33 +136,23 @@ export class PracticeView {
   }
 
   /**
-   * The on-screen instructions: for two fingers, animated fingertips over the race view doing the
-   * gesture; for keys, the keys to press; and the real buttons of this step pulse (PACE, RUN, the arrows).
+   * The on-screen instructions: for two fingers, neon arrows over the race view; for keys, the keys to press;
+   * and the real buttons of this step pulse (PACE, RUN, the arrows).
    */
   private demo() {
-    const step = this.step;
-    const el = $('pt-demo');
+    const { step, scheme } = this;
     $('pt-keys').innerHTML = '';
+    this.guide.hide();
     if (step === 'done') {
-      el.innerHTML = '';
       delete $('touch').dataset.coach;
       return;
     }
     $('touch').dataset.coach = step;
-    const tip = '<i class="pd-tip"><b></b></i>';
-    if (this.scheme === 'fingers') {
-      el.innerHTML =
-        step === 'run'
-          ? `<div class="pd-fingers run"><span class="pd-lane l">${tip}</span><span class="pd-lane r">${tip}</span></div>`
-          : step === 'pace'
-            ? `<div class="pd-fingers tap"><span class="pd-lane l">${tip}</span><span class="pd-lane r">${tip}</span></div>`
-            : `<div class="pd-fingers drift"><span class="pd-lane l">${tip}</span></div>`;
-    } else if (this.scheme === 'keys') {
-      const keys = step === 'run' ? ['W', '↑'] : step === 'pace' ? ['S', '↓'] : ['←', '→'];
-      // the keys go in the card, clear of the camel
-      el.innerHTML = '';
-      $('pt-keys').innerHTML = `<div class="pd-keys">${keys.map((k) => `<kbd>${k}</kbd>`).join(`<span>${tr('or')}</span>`)}</div>`;
-    } else el.innerHTML = ''; // the buttons themselves pulse
+    if (scheme === 'fingers') this.guide.show(step);
+    if (scheme !== 'keys') return;
+    const keys = step === 'run' ? ['W', '↑'] : step === 'pace' ? ['S', '↓'] : ['←', '→'];
+    // the keys go in the card, clear of the camel
+    $('pt-keys').innerHTML = `<div class="pd-keys">${keys.map((k) => `<kbd>${k}</kbd>`).join(`<span>${tr('or')}</span>`)}</div>`;
   }
 
   private paint() {
@@ -158,6 +160,11 @@ export class PracticeView {
     $('pt-step').textContent = tr(head);
     $('pt-sub').textContent = tr(sub);
     $('pt-skip').textContent = tr('Skip');
+    show('pt-choice', this.scheme !== 'keys' && this.step !== 'done');
+    segmented<Controls>(
+      $('pt-choice'), ['fingers', 'easy'], this.scheme === 'fingers' ? 'fingers' : 'easy',
+      (c) => tr(c === 'fingers' ? 'Swipe' : 'Buttons'), (c) => this.pick(c),
+    );
     $('practice').querySelector('.pt-kicker')!.textContent = tr('Practice run');
   }
 }

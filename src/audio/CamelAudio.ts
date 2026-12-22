@@ -2,7 +2,8 @@
 export const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 
 export interface AudioManifest {
-  voice: string[];
+  /** The race caller's takes (public/audio/chant). */
+  chant?: string[];
   sfx: string[];
 }
 
@@ -13,8 +14,6 @@ function peakOf(buf: AudioBuffer): number {
   return peak;
 }
 
-/** Recorded loops left out on purpose (too noisy under everything else). */
-const SILENCED = new Set(['wind', 'crowd_murmur']);
 
 /** Loops are matched by loudness (RMS), one-shots by peak, and one-shots start where the sound does. */
 function trim(buf: AudioBuffer, id: string): { gain: number; offset: number } {
@@ -29,13 +28,13 @@ function trim(buf: AudioBuffer, id: string): { gain: number; offset: number } {
     if (onset < 0 && a > 0.04) onset = i;
   }
   const rms = Math.sqrt(sum / d.length);
-  const loop = id === 'atmosphere' || id === 'crowd_murmur' || id === 'crowd_cheer' || id === 'wind' || id === 'music_loop';
+  const loop = id === 'atmosphere' || id === 'crowd_cheer' || id === 'music_loop';
   if (loop) return { gain: rms > 1e-4 ? Math.min(20, 0.2 / rms) : 1, offset: 0 };
   return { gain: peak > 1e-3 ? Math.min(6, 0.9 / peak) : 1, offset: Math.max(0, onset / buf.sampleRate - 0.004) };
 }
 
 /**
- * Game sound with Web Audio. Recorded crowd, wind, camel footsteps and grunts (public/audio/sfx) are used when
+ * Game sound with Web Audio. Recorded crowd, camel footsteps and grunts (public/audio/sfx) are used when
  * they are there; until then everything falls back to synthesised placeholders: crowd, convoy engines, padded
  * footfalls, car horns, start horn and barrier. The commentary plays on its own bus and ducks the ambience.
  */
@@ -144,8 +143,7 @@ export class CamelAudio {
         return; // nothing recorded yet: keep the placeholders
       }
       await Promise.all(
-        // the wind loop (and the murmur the venue bed replaces) are not played: the wind came across as hiss
-        manifest.sfx.filter((id) => !SILENCED.has(id)).map(async (id) => {
+        manifest.sfx.map(async (id) => {
           try {
             const data = await (await fetch(`${AUDIO_BASE}sfx/${id}.mp3`)).arrayBuffer();
             const buf = await ctx.decodeAudioData(data);
@@ -240,8 +238,8 @@ export class CamelAudio {
     return s;
   }
 
-  /** Crowd excitement 0..1: murmur at rest, cheering as it rises. */
-  setCrowd(level: number) {
+  /** Crowd excitement 0..1: murmur at rest, cheering as it rises, never below `floor` (the race's steady roar under the caller). */
+  setCrowd(level: number, floor = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     if (this.crowdCheer) {
@@ -249,7 +247,7 @@ export class CamelAudio {
       this.crowd.gain.setTargetAtTime(0, t, 0.3);
       this.atmosphere?.gain.setTargetAtTime(0.1, t, 0.4);
       const cheer = Math.max(0, (level - 0.25) / 0.75);
-      this.crowdCheer.gain.setTargetAtTime(cheer * cheer * 0.9, t, 0.5);
+      this.crowdCheer.gain.setTargetAtTime(Math.max(floor, cheer * cheer * 0.9), t, 0.5);
       return;
     }
     this.crowd.gain.setTargetAtTime(0.04 + level * 0.32, t, 0.3);

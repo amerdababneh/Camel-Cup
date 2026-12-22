@@ -1,20 +1,18 @@
-/* The phone controller (?join=1234): no 3D, one column, big touch targets, the game's blue and gold. */
+/* A rider's phone (?join=1234): the pages before the race, one column, big touch targets, the game's blue and gold.
+   They cover the 3D race, which has the normal race screen (hud.css). */
 
-body.pad-mode { background: radial-gradient(ellipse at 50% 0, #2f88e2, #154e73 60%, #0d2a4c); }
-body.pad-mode #ui { pointer-events: auto; overflow: hidden; }
-/* Allow list scrolling without pinch or double-tap zoom. Riding owns all touches. */
-body.pad-mode, .pad-camels, .pad-res { touch-action: pan-y; }
-.pad.riding { touch-action: none; }
+/* Allow list scrolling without pinch or double-tap zoom. */
+body.pad-mode, .pad-camels { touch-action: pan-y; }
 
 .pad {
   position: absolute;
   inset: 0;
+  pointer-events: auto;
+  background: radial-gradient(ellipse at 50% 0, #2f88e2, #154e73 60%, #0d2a4c);
   display: flex;
   flex-direction: column;
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
-.pad button { pointer-events: auto; }
-
 .pad-top { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .pad-title { display: flex; flex-direction: column; line-height: 1.05; }
 .pad-title b { font-size: 18px; text-transform: uppercase; }
@@ -52,7 +50,7 @@ html[dir='rtl'] .pad-input input { padding: 14px 16px 14px 48px; }
 #pad-code { letter-spacing: 0.3em; direction: ltr; }
 .pad-panel .mp-main { min-width: 0; margin-top: 8px; }
 .pad-err { min-height: 1.3em; margin: 0; text-align: center; font-weight: 700; color: #ffd0c8; }
-.pad-hint, .pad-wait { margin: 0; text-align: center; color: var(--muted); }
+.pad-wait { margin: 0; text-align: center; color: var(--muted); }
 
 /* camel cards */
 .pad-camels { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; padding: 4px; }
@@ -86,68 +84,66 @@ html[dir='rtl'] .pad-camel.mine .star.half { background: linear-gradient(270deg,
   font-weight: 800; color: var(--a); background: var(--c); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
-/* riding */
-.pr-head { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; }
-.pr-me { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 18px; min-width: 0; }
-.pr-place, .pr-togo { display: grid; justify-items: center; line-height: 1; }
-.pr-place b, .pr-togo b { font-size: 30px; font-weight: 800; }
-.pr-place span, .pr-togo span { font-size: 12px; color: var(--muted); }
-.pr-bars { display: grid; gap: 6px; }
-.pr-bar { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.pr-track { height: 12px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
-.pr-track i { display: block; height: 100%; width: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--green-lo), var(--green-hi)); transition: width 0.12s linear; }
-.pr-track i.low { background: linear-gradient(90deg, #b3261e, var(--red)); }
-.pr-track.rhythm i { background: linear-gradient(90deg, var(--gold-lo), var(--gold-hi)); width: 0; }
+/* the 3D race loading: under the camels, or in the middle of the plain background it is ridden over until then */
+.pad-load { display: grid; justify-items: center; gap: 6px; padding-top: 10px; text-align: center; font-weight: 700; }
+.pad-load p { margin: 0; }
+.pad-bar { width: min(320px, 70%); height: 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); overflow: hidden; }
+.pad-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--gold-lo), var(--gold-hi)); transition: width 0.3s; }
+.pad.riding { justify-content: center; }
+.pad.riding .pad-top { display: none; }
 
-.pad.riding .pad-title { display: none; }
-@media (max-width: 380px) {
-  .pad.riding .pad-room { visibility: hidden; font-size: 0; }
-  .pad.riding .pad-chip { flex-shrink: 0; }
+/* how to ride, on the way to the start */
+.pad-help {
+  position: absolute;
+  left: 50%;
+  bottom: 24%;
+  translate: -50% 0;
+  width: min(420px, 84%);
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 16px;
+  text-align: center;
+  font: 700 16px/1.35 var(--font);
+  background: var(--glass);
 }
-.pr-zone {
-  position: relative; flex: 1; min-height: 0;
-  border-radius: 22px; background: rgba(0, 0, 0, 0.18); box-shadow: inset 0 0 0 2px var(--line);
-}
-.pr-zone .controls.fingers { inset: 0; height: auto; border-radius: inherit; overflow: hidden; }
-.pr-zone .controls.fingers .swipe-zone { position: absolute; inset: 0; }
-.pr-zone .sz-half.left { border-right: 2px dashed var(--line); }
-.pr-zone .controls:not(.fingers) { position: fixed; }
-.pr-center { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; pointer-events: none; text-align: center; padding: 16px; }
-.pr-count { font-size: 110px; font-weight: 800; line-height: 1; color: var(--gold); text-shadow: var(--shadow-text); }
-.pr-mode { font-size: 26px; font-weight: 800; text-transform: uppercase; text-shadow: var(--shadow-text); }
-.pr-speed { color: var(--muted); }
-.pr-speed b { font-size: 34px; color: #fff; }
-.pr-help { max-width: 280px; margin: 8px 0 0; font-size: 14px; color: var(--faint); }
-.pr-zone.easy { background: none; box-shadow: none; }
-.pr-zone.easy .pr-help { display: none; }
-.pr-zone.easy .pr-center { bottom: min(22vh, 160px); }
-.pad-race.spent .pr-mode { color: #ffd0c8; }
 
-/* results */
-.pad-res-me { display: grid; justify-items: center; gap: 6px; }
-.pad-res-me b { font-size: 64px; line-height: 1; color: var(--gold); text-shadow: var(--shadow-text); }
-.pad-res-me span { display: flex; align-items: center; gap: 8px; font-weight: 700; }
-.pad-res { flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; align-content: start; }
-.pad-res li { display: grid; grid-template-columns: 44px auto 1fr auto auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--glass); }
-.pad-res li.me { background: rgba(255, 191, 33, 0.35); }
-.pad-res .pr-r { color: var(--muted); font-size: 13px; }
-.pad-res .pr-pos { font-weight: 800; }
-
-.pad-status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(13, 42, 76, 0.85); text-align: center; padding: 24px; font-weight: 700; z-index: 5; }
+.pad-status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(13, 42, 76, 0.85); text-align: center; padding: 24px; font-weight: 700; z-index: 5; pointer-events: auto; }
 .pad-spinner { width: 44px; height: 44px; border-radius: 50%; border: 5px solid var(--line); border-top-color: var(--gold); animation: pad-spin 0.9s linear infinite; }
 @keyframes pad-spin { to { transform: rotate(360deg); } }
 
 @media (orientation: landscape) and (max-height: 500px) {
   .pad-screen h1 { font-size: 24px; }
-  .pad-race { gap: 5px; padding-top: 2px; }
-  .pr-bars { grid-template-columns: 1fr 1fr; gap: 14px; }
-  .pr-center { gap: 2px; padding: 0; }
-  .pr-count { font-size: 52px; }
-  .pr-center:has(.pr-count:not(.hidden)) .pr-speed { display: none; }
-  .pr-mode { font-size: 20px; }
-  .pr-speed b { font-size: 24px; }
-  .pr-help { display: none; }
+  .pad-help { top: calc(var(--gutter) + 84px); bottom: auto; padding: 8px 14px; font-size: 14px; } /* between the bars and the buttons */
 }
 .pad-camel .pc-stars { display: flex; gap: 2px; justify-self: start; }
 .pad-big { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; font-size: 24px; width: 100%; border-radius: 999px; }
 .pad-big svg { width: 26px; height: 26px; }
+/* small phones: the camels still go in pairs */
+@media (max-width: 400px) {
+  .pad-camels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pad-camel { padding: 8px; }
+  .pad-room { font-size: 14px; white-space: nowrap; }
+  .pad-camel .pc-stats { font-size: 12.5px; }
+}
+.pad-err:empty { display: none; }
+/* a phone on its side: the two fields side by side; the camels beside the title and the button */
+@media (orientation: landscape) and (max-height: 500px) {
+  .pad-screen { gap: 8px; padding-top: 6px; }
+  .pad-panel { width: min(680px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; padding: 14px 18px 16px; }
+  .pad-panel > :is(.mp-title, .mp-main, .pad-err) { grid-column: 1 / -1; }
+  .pad-panel .mp-title { font-size: 26px; line-height: 40px; }
+  .pad-panel .mp-sub { display: none; }
+  .pad-panel .pad-field { font-size: 13px; }
+  .pad-panel .pad-input input { padding-block: 9px; font-size: 19px; }
+  .pad-panel .mp-main { justify-self: center; min-width: 260px; margin-top: 2px; padding-block: 10px; font-size: 20px; }
+  .pad-err { font-size: 14px; }
+  #pad-pick { display: grid; grid-template: auto 1fr / minmax(0, 1fr) clamp(170px, 28vw, 250px); gap: 8px 14px; }
+  #pad-pick .mp-title { grid-area: 1 / 2; margin: 0; font-size: clamp(20px, 3.4vw, 28px); }
+  #pad-pick .pad-camels { grid-area: 1 / 1 / 3 / 2; min-height: 0; }
+  #pad-pick .pad-foot { grid-area: 2 / 2; align-content: center; }
+  #pad-pick .pad-camels { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .pad-camel .pc-photo { height: 64px; }
+  .pad-camel .pc-stats { font-size: 12.5px; }
+  .pad-big { gap: 6px; padding: 12px 8px; font-size: clamp(14px, 2.4vw, 18px); white-space: nowrap; }
+  .pad-big svg { width: 20px; height: 20px; }
+}

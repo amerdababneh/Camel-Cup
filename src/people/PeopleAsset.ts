@@ -2,7 +2,7 @@ import { Box3, BufferAttribute, BufferGeometry, Group, Material, MeshStandardMat
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { cached } from '../assets/generatedCache';
+import { prebaked } from '../assets/generatedCache';
 import { MODELS, type ModelKey } from '../assets/manifest';
 import { aimBone, bakePose, boneInfluence, findNode, findSkinnedMesh } from '../assets/skinning';
 
@@ -102,9 +102,9 @@ export async function preparePerson(gltf: GLTF, name: string, height: number): P
   const families = {} as Record<Family, PersonLods>;
 
   for (const fam of Object.keys(FAMILIES) as Family[]) {
-    const version = JSON.stringify([1, MODELS[name as ModelKey]?.url, name, height, src.geometry.attributes.position.count,
+    const version = JSON.stringify([2, MODELS[name as ModelKey]?.bytes, name, height, src.geometry.attributes.position.count,
       FAMILIES[fam], LOD_RATIOS]);
-    const data = await cached('crowd-' + name + '-' + fam, version, () => bakeFamily(template, height, fam, simplifier));
+    const data = await prebaked('crowd-' + name + '-' + fam, version, () => bakeFamily(template, height, fam, simplifier));
     families[fam] = {
       pivot: new Vector3().fromArray(data.pivot),
       lift: data.lift,

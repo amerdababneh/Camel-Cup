@@ -1,8 +1,9 @@
 import type { PeerRoom } from '../net/PeerRoom.js';
 import {
   isHostMsg, NET_PREFIX, PROTOCOL_VERSION,
-  type GuestMsg, type HostMsg, type LobbyMsg, type ResultRow, type TickMsg,
+  type GuestMsg, type HostMsg, type LobbyMsg, type RaceMsg, type ResultRow,
 } from '../net/protocol';
+import type { CamelDef } from '../race/field';
 
 /** Reconnect timings (LaddersNSlides docs/04 §7): back off 1, 2, 4, 8, 8… s for 2 minutes. */
 export const RETRY = { delays: [1000, 2000, 4000, 8000], giveUpMs: 120000, attemptMs: 10000, pingMs: 3000 } as const;
@@ -22,8 +23,11 @@ export type FailReason = 'noRoom' | 'full' | 'version' | 'lost';
 
 export interface PadEvents {
   status(s: PadStatus, why?: FailReason): void;
+  /** The camels of the next race. */
+  field(camels: CamelDef[]): void;
   lobby(m: LobbyMsg): void;
-  tick(m: TickMsg): void;
+  /** The race as it stands, 20 times a second. */
+  race(m: RaceMsg): void;
   results(rows: ResultRow[], you: number): void;
 }
 
@@ -60,6 +64,7 @@ export class PadSession {
   private attemptTimer = 0;
   private pingTimer = 0;
   private stopped = false;
+  private ready = false;
 
   constructor(private readonly on: PadEvents) {
     addEventListener('pagehide', () => this.send({ t: 'leaving' }));
@@ -99,6 +104,12 @@ export class PadSession {
     this.send({ t: 'name', name });
   }
 
+  /** The race has loaded on this phone: the host's lobby shows its rider as ready. */
+  markReady() {
+    this.ready = true;
+    this.send({ t: 'ready' });
+  }
+
   send(msg: GuestMsg) {
     this.room?.toHost(msg);
   }
@@ -124,6 +135,7 @@ export class PadSession {
     clearTimeout(this.attemptTimer);
     this.tries = 0;
     this.send({ t: 'hello', v: PROTOCOL_VERSION, token: this.token, name: this.name });
+    if (this.ready) this.send({ t: 'ready' });
     clearInterval(this.pingTimer);
     this.pingTimer = window.setInterval(() => this.send({ t: 'ping', at: Date.now() }), RETRY.pingMs);
   }
@@ -140,10 +152,12 @@ export class PadSession {
         return this.fail(m.reason === 'version' ? 'version' : 'full');
       case 'full':
         return this.fail('full');
+      case 'field':
+        return this.on.field(m.camels);
       case 'lobby':
         return this.on.lobby(m);
-      case 'tick':
-        return this.on.tick(m);
+      case 'race':
+        return this.on.race(m);
       case 'results':
         return this.on.results(m.rows, m.you);
       case 'closing':
