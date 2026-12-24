@@ -4,8 +4,10 @@ import { tr } from '../i18n/locale';
 import { $, badge, camelName, escapeHtml, show } from './dom';
 
 export interface ResultsHandlers {
-  again(): void;
-  fresh(): void;
+  home(): void;
+  /** What comes next, which a rider's phone has no say in: with neither, it waits for the host. */
+  again?(): void;
+  fresh?(): void;
 }
 
 /** A line of the result: a `Runner`, or what the host sent about it. */
@@ -25,8 +27,10 @@ export class ResultsView {
         <tbody id="res-body"></tbody>
       </table>
     </div>
-    <div class="sheet-buttons" id="res-buttons"><button class="btn primary" id="btn-again">Race again</button><button class="btn" id="btn-new">New field</button></div>
-    <p class="res-wait hidden" id="res-wait">Waiting for the next race…</p>
+    <div class="res-foot">
+      <p class="res-wait hidden" id="res-wait">Waiting for the next race…</p>
+      <div class="sheet-buttons" id="res-buttons"><button class="btn primary" id="btn-again">Race again</button><button class="btn" id="btn-new">New field</button><button class="btn" id="btn-res-home">Home</button></div>
+    </div>
   </div>
 </div>`;
 
@@ -36,9 +40,9 @@ export class ResultsView {
 
   /**
    * `player` is this screen's own rider, null on a multiplayer host's: its title names the winning rider instead.
-   * `rider` (multiplayer): who rode each camel, null for the computer. A phone has no say in what comes next: `on` is null.
+   * `rider` (multiplayer): who rode each camel, null for the computer.
    */
-  show(order: Finisher[], player: Finisher | null, distance: number, on: ResultsHandlers | null, rider?: (r: Finisher) => string | null) {
+  show(order: Finisher[], player: Finisher | null, distance: number, on: ResultsHandlers, rider?: (r: Finisher) => string | null) {
     this.last = [order, player, distance, on, rider];
     this.player = player;
     this.rider = rider ?? null;
@@ -52,10 +56,13 @@ export class ResultsView {
         : `${tr('{0} wins', camelName(winner.def))} <span>${tr('· you were {0}', ordinal(player.place))}</span>`;
     this.podium(order);
     this.table(order);
-    show('res-buttons', !!on);
-    show('res-wait', !on);
-    $<HTMLButtonElement>('btn-again').onclick = on && on.again;
-    $<HTMLButtonElement>('btn-new').onclick = on && on.fresh;
+    const { again = null, fresh = null } = on;
+    show('btn-again', !!again);
+    show('btn-new', !!fresh);
+    show('res-wait', !again);
+    $('btn-again').onclick = again;
+    $('btn-new').onclick = fresh;
+    $('btn-res-home').onclick = on.home;
     show('results', true);
   }
 
@@ -73,7 +80,7 @@ export class ResultsView {
     podium.innerHTML = '';
     [1, 0, 2].forEach((k) => {
       const r = order[k];
-      if (!r) return;
+      if (!r?.finishTime) return; // only for those who reached the line
       const el = document.createElement('div');
       el.className = `step p${k + 1}` + (r === this.player ? ' me' : '');
       el.style.setProperty('--c', r.def.look.cloth);
@@ -90,8 +97,9 @@ export class ResultsView {
       const tr = document.createElement('tr');
       const who = this.rider?.(r);
       if (this.player ? r === this.player : who) tr.className = 'me';
-      const m = i === 0 ? '' : margin(r.finishTime - order[i - 1].finishTime);
-      tr.innerHTML = `<td>${ordinal(r.place)}</td><td>${badge(r.def)}${camelName(r.def)}${who ? ` <small>· ${escapeHtml(who)}</small>` : ''}</td><td class="num">${r.finishTime.toFixed(2)}s</td><td class="num">${m}</td>`;
+      const home = r.finishTime > 0; // the rest were still out on the course when it ended
+      const m = i && home ? margin(r.finishTime - order[i - 1].finishTime) : '';
+      tr.innerHTML = `<td>${ordinal(r.place)}</td><td>${badge(r.def)}${camelName(r.def)}${who ? ` <small>· ${escapeHtml(who)}</small>` : ''}</td><td class="num">${home ? `${r.finishTime.toFixed(2)}s` : '—'}</td><td class="num">${m}</td>`;
       body.appendChild(tr);
     });
   }

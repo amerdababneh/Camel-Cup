@@ -1,6 +1,7 @@
 // Copy of gms/shared/net/PeerRoom.js — keep the API identical so fixes can flow both ways.
 // Ladders & Slides additions (docs/04 §9, all backwards compatible): `peerOptions`, `host(preferredCode)`
 // with a retry window while the broker frees the old id, and `peer.reconnect()` after a broker drop.
+// Camel Cup addition (backwards compatible too): `backlog(id)`.
 // Many-player room over WebRTC using PeerJS (loaded as a global script by the page).
 // Star layout: the host's browser is the hub, every guest connects only to the host and the
 // host relays whatever the others need. PeerJS's public broker only carries the connection
@@ -82,6 +83,9 @@ export class PeerRoom {
     const c = this.conns.get(id);
     if (c?.open) c.send(msg);
   }
+
+  // bytes still waiting to go out to a guest: they pile up while its link is slow or dead
+  backlog(id) { return this.conns.get(id)?.dataChannel?.bufferedAmount ?? 0; }
 
   broadcast(msg) {
     for (const c of this.conns.values()) if (c.open) c.send(msg);

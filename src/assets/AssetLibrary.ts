@@ -1,71 +1,65 @@
-import type { WebGLRenderer } from 'three';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { BufferAttribute, type Mesh, type Object3D } from 'three';
+import { GLTFLoader, type GLTF, type GLTFLoaderPlugin, type GLTFParser } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { fetchFile } from '../util/fetchFile';
 import { MODELS, type ModelKey } from './manifest';
 
-export type ProgressFn = (fraction: number, label: string) => void;
+/** The files pack vertices in 16 and 8 bits; the code that fits, poses and merges the models works on plain floats. */
+function floats(root: Object3D) {
+  const made = new Map<unknown, BufferAttribute>();
+  root.traverse((o) => {
+    const geo = (o as Mesh).geometry;
+    if (!geo) return;
+    for (const name of ['position', 'normal', 'uv']) {
+      const a = geo.attributes[name];
+      if (!a || a.array instanceof Float32Array) continue;
+      let f = made.get(a);
+      if (!f) {
+        f = new BufferAttribute(new Float32Array(a.count * a.itemSize), a.itemSize);
+        for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) f.setComponent(i, k, a.getComponent(i, k));
+        made.set(a, f);
+      }
+      geo.setAttribute(name, f);
+    }
+  });
+}
 
-const BASE = import.meta.env.BASE_URL;
+/** Leaves a model's relief and gloss pictures packed: Low draws only the colours, so there is no need to decode the rest. */
+function coloursOnly(parser: GLTFParser): GLTFLoaderPlugin {
+  return {
+    name: 'colours-only',
+    beforeRoot() {
+      for (const m of parser.json.materials ?? []) {
+        delete m.normalTexture;
+        delete m.occlusionTexture;
+        delete m.pbrMetallicRoughness?.metallicRoughnessTexture;
+      }
+      return null;
+    },
+  };
+}
 
 /**
- * Loads models of the manifest in parallel. Files that fail are logged and come back as null,
- * so each system can fall back to its procedural version instead of the whole game failing.
- * Compressed exports (Draco, meshopt, KTX2) are supported, using the decoders copied to public/decoders by `npm install`.
+ * Opens the models of the manifest, as tools/shrink-models.mjs packs them. One that fails is logged and comes back as
+ * null, so each system can fall back to its procedural version instead of the whole game failing.
  */
 export class AssetLibrary {
-  private readonly models = new Map<ModelKey, GLTF | null>();
+  private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
-  private constructor() {}
-
-  static async load(
-    renderer: WebGLRenderer, keys: ModelKey[], onProgress: ProgressFn, onCamel: (model: GLTF | null) => Promise<void>,
-  ): Promise<AssetLibrary> {
-    const lib = new AssetLibrary();
-    const loader = new GLTFLoader()
-      .setDRACOLoader(new DRACOLoader().setDecoderPath(BASE + 'decoders/draco/'))
-      .setKTX2Loader(new KTX2Loader().setTranscoderPath(BASE + 'decoders/basis/').detectSupport(renderer))
-      .setMeshoptDecoder(MeshoptDecoder);
-
-    const loaded = new Map<ModelKey, number>();
-    const totals = new Map<ModelKey, number>(keys.map((k) => [k, MODELS[k].bytes]));
-    let label = MODELS[keys[0]].label;
-    const report = () => {
-      let a = 0;
-      let b = 0;
-      for (const k of keys) {
-        a += Math.min(loaded.get(k) ?? 0, totals.get(k)!);
-        b += totals.get(k)!;
-      }
-      onProgress(b > 0 ? a / b : 1, label);
-    };
-
-    await Promise.all(
-      keys.map(async (key) => {
-        const entry = MODELS[key];
-        try {
-          const gltf = await loader.loadAsync(entry.url, (e) => {
-            if (e.total > 0) totals.set(key, e.total);
-            loaded.set(key, e.loaded);
-            label = entry.label;
-            report();
-          });
-          lib.models.set(key, gltf);
-        } catch (err) {
-          console.warn(`[assets] could not load ${entry.url} — falling back to procedural ${entry.label.toLowerCase()}`, err);
-          lib.models.set(key, null);
-        }
-        if (key === 'camel') await onCamel(lib.get(key));
-        loaded.set(key, totals.get(key)!);
-        report();
-      }),
-    );
-    return lib;
+  /** `simple`: colours only. */
+  constructor(simple = false) {
+    if (simple) this.loader.register(coloursOnly);
   }
 
-  /** The loaded glTF, or null if the file was missing or broken. */
-  get(key: ModelKey): GLTF | null {
-    return this.models.get(key) ?? null;
+  async open(key: ModelKey): Promise<GLTF | null> {
+    const { url, label } = MODELS[key];
+    try {
+      const gltf = await this.loader.parseAsync(await (await fetchFile(url)).arrayBuffer(), '');
+      floats(gltf.scene);
+      return gltf;
+    } catch (err) {
+      console.warn(`[assets] could not load ${url} — falling back to procedural ${label.toLowerCase()}`, err);
+      return null;
+    }
   }
 }

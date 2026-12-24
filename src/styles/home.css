@@ -1,4 +1,4 @@
-/* Home screen: full-bleed key art (public/ui/home-bg.jpg) over the loader's CSS desert, the title up top,
+/* Home screen: full-bleed key art (public/ui/home-bg.webp) over the loader's CSS desert, the title up top,
    a big gold PLAY low in the middle, round settings and full-screen buttons top right, the Orbit mark bottom right. */
 
 .home {
@@ -12,7 +12,7 @@
 .home-art {
   position: absolute;
   inset: 0;
-  background: var(--art) center / cover no-repeat;
+  background: var(--art) top / cover no-repeat; /* a phone held sideways loses sand, not sky: the camels' heads stay below the title */
   animation: home-drift 24s ease-in-out infinite alternate;
 }
 @keyframes home-drift { from { transform: scale(1.02); } to { transform: scale(1.08) translateY(-1%); } }
@@ -48,6 +48,10 @@
 /* the logo picture sets its own size; keep it clear of PLAY on short screens */
 .home-center .logo-img { width: min(70vw, 46vh * 1.37, 520px); }
 .home-center .logo-img.ar { width: min(80vw, 46vh * 2.2, 600px); }
+/* and on computers and tablets clear of the camels' heads */
+@media (min-height: 521px) and (orientation: landscape) {
+  .home-center .logo-img.en { width: min(37vh * 1.37, 520px); }
+}
 .home-center .kicker {
   padding: 4px 14px;
   border-radius: 999px;
@@ -74,23 +78,6 @@
   text-shadow: 0 3px 0 var(--deep);
 }
 
-.home-play {
-  position: absolute;
-  left: 50%;
-  bottom: calc(max(22px, env(safe-area-inset-bottom)) + 92px);
-  translate: -50% 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 280px;
-  justify-content: center;
-  padding: 18px 40px;
-  font-size: 38px;
-  animation: home-pulse 1.6s ease-in-out infinite;
-}
-.home-play svg { width: 34px; height: 34px; }
-@keyframes home-pulse { 50% { transform: scale(1.05); } }
-
 .home .orbit-mark {
   position: absolute;
   right: max(18px, env(safe-area-inset-right));
@@ -108,7 +95,6 @@
   /* tall screens: mark under PLAY, centred */
   .home .orbit-mark { right: auto; left: 50%; translate: -50% 0; }
   .home-center { top: max(5%, max(var(--gutter), env(safe-area-inset-top)) + 46px); } /* the logo under the round buttons */
-  .home-play { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 78px); }
 }
 @media (max-height: 520px) {
   .trivia-card { margin-top: 74px; padding: 20px 24px 16px; }
@@ -118,5 +104,4 @@
   .trivia-card .panel-x { top: 10px; inset-inline-end: 10px; width: 36px; height: 36px; }
   .trivia-card .panel-cta { margin-top: 12px; padding: 8px; }
   .home-center { top: 5%; }
-  .home-play { bottom: 20px; padding: 12px 30px; font-size: 28px; min-width: 220px; }
 }

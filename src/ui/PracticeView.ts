@@ -1,6 +1,6 @@
 import { tr } from '../i18n/locale';
 import type { Gesture } from '../input/TwoFinger';
-import type { RunMode } from '../input/PlayerInput';
+import type { PlayerInput } from '../input/PlayerInput';
 import type { Controls } from '../settings';
 import { $, segmented, show } from './dom';
 import type { SwipeGuide } from './SwipeGuide';
@@ -29,12 +29,6 @@ const TEXT: Record<Exclude<Step, 'done'>, Record<Scheme, [string, string]>> = {
     keys: ['Hold Left or Right Arrow to drift', 'Find a gap in the field'],
   },
 };
-
-/** The camel's state this frame, as the practice run needs it. */
-export interface PracticeState {
-  mode: RunMode | null;
-  steer: number;
-}
 
 /**
  * The practice run (GDD): the camel runs alone up a short course while a card teaches run, pace and drift
@@ -95,8 +89,8 @@ export class PracticeView {
     else if (this.step === 'drift' && g === 'drift') this.advance(0.5);
   }
 
-  /** Every frame while the practice runs. */
-  update(dt: number, s: PracticeState) {
+  /** Every frame while the practice runs, with what the rider is doing. */
+  update(dt: number, s: PlayerInput) {
     if (!this.active) return;
     if (this.step === 'done') {
       // the lessons are over: leave the card up a moment, then clear the view for the ride to the line

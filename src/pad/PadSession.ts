@@ -1,12 +1,16 @@
 import type { PeerRoom } from '../net/PeerRoom.js';
+import { prepareLinks } from '../net/prepare';
 import {
   isHostMsg, NET_PREFIX, PROTOCOL_VERSION,
   type GuestMsg, type HostMsg, type LobbyMsg, type RaceMsg, type ResultRow,
 } from '../net/protocol';
 import type { CamelDef } from '../race/field';
 
-/** Reconnect timings (LaddersNSlides docs/04 §7): back off 1, 2, 4, 8, 8… s for 2 minutes. */
-export const RETRY = { delays: [1000, 2000, 4000, 8000], giveUpMs: 120000, attemptMs: 10000, pingMs: 3000 } as const;
+/**
+ * Reconnect timings (LaddersNSlides docs/04 §7): back off 1, 2, 4, 8, 8… s for 2 minutes. The host answers every ping:
+ * once `deafAfter` in a row go by without a word from it, the link is dead, even if the browser still calls it open.
+ */
+export const RETRY = { delays: [1000, 2000, 4000, 8000], giveUpMs: 120000, attemptMs: 10000, pingMs: 1500, deafAfter: 3 } as const;
 
 export type PadStatus =
   | 'connecting'
@@ -28,7 +32,7 @@ export interface PadEvents {
   lobby(m: LobbyMsg): void;
   /** The race as it stands, 20 times a second. */
   race(m: RaceMsg): void;
-  results(rows: ResultRow[], you: number): void;
+  results(rows: ResultRow[], you: number, distance: number): void;
 }
 
 const TOKEN_KEY = 'camel-cup.pad.token';
@@ -63,14 +67,18 @@ export class PadSession {
   private retryTimer = 0;
   private attemptTimer = 0;
   private pingTimer = 0;
+  /** Pings sent since the host was last heard. */
+  private unanswered = 0;
   private stopped = false;
   private ready = false;
 
   constructor(private readonly on: PadEvents) {
     addEventListener('pagehide', () => this.send({ t: 'leaving' }));
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
       // back from the lock screen: try at once instead of waiting for the next back-off step
-      if (document.visibilityState === 'visible' && this.status === 'retrying') this.attempt();
+      if (this.lostAt) this.attempt();
+      else if (this.status === 'online') this.watch(RETRY.deafAfter - 1); // it may have died meanwhile: one ping will tell
     });
   }
 
@@ -79,8 +87,11 @@ export class PadSession {
     this.name = name;
     this.stopped = false;
     this.everOnline = false;
-    this.tries = 0;
+    this.lostAt = this.tries = 0;
+    this.setStatus('connecting');
+    await prepareLinks();
     const net = await import('../net/peer');
+    const server = await net.connectionServer();
     this.room = new net.PeerRoom(
       {
         connect: () => this.connected(),
@@ -92,9 +103,8 @@ export class PadSession {
           this.lost();
         },
       },
-      { prefix: NET_PREFIX },
+      { prefix: NET_PREFIX, peerOptions: server },
     );
-    this.setStatus('connecting');
     this.attempt();
   }
 
@@ -114,10 +124,10 @@ export class PadSession {
     this.room?.toHost(msg);
   }
 
-  /** Leave the room for good (back to the join screen). */
-  leave() {
+  /** Leave the room for good. `then`, once the host has had time to hear it. */
+  leave(then: () => void) {
     this.send({ t: 'leaving' });
-    this.stop();
+    setTimeout(then, 300);
   }
 
   // ------------------------------------------------------------ link
@@ -136,11 +146,24 @@ export class PadSession {
     this.tries = 0;
     this.send({ t: 'hello', v: PROTOCOL_VERSION, token: this.token, name: this.name });
     if (this.ready) this.send({ t: 'ready' });
+    this.watch();
+  }
+
+  /** Ping the host from now on, to notice when it is gone. */
+  private watch(unanswered = 0) {
+    this.unanswered = unanswered;
+    const ping = () => {
+      if (this.unanswered++ < RETRY.deafAfter) return this.send({ t: 'ping', at: Date.now() });
+      this.room?.close();
+      this.lost();
+    };
     clearInterval(this.pingTimer);
-    this.pingTimer = window.setInterval(() => this.send({ t: 'ping', at: Date.now() }), RETRY.pingMs);
+    this.pingTimer = window.setInterval(ping, RETRY.pingMs);
+    ping();
   }
 
   private message(raw: unknown) {
+    this.unanswered = 0;
     if (!isHostMsg(raw)) return;
     const m = raw as HostMsg;
     switch (m.t) {
@@ -159,7 +182,7 @@ export class PadSession {
       case 'race':
         return this.on.race(m);
       case 'results':
-        return this.on.results(m.rows, m.you);
+        return this.on.results(m.rows, m.you, m.distance);
       case 'closing':
         if (m.ended) {
           this.stop();

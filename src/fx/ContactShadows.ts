@@ -2,7 +2,8 @@
  * Contact shadows: where a camel meets the sand. The sun's shadow falls away to one side, so on its own a
  * camel looks set on the ground rather than standing in it; real sand darkens right under the body and
  * around each hoof. This draws a faint oval under the body and a small soft spot under every hoof, dark
- * while the hoof is planted and fading as it lifts. One instanced mesh, one draw call, every quality.
+ * while the hoof is planted and fading as it lifts. On Low, which has no live shadow map, broad ovals under
+ * camels and cars stand in for it. One instanced mesh, one draw call, every quality.
  */
 import {
   Color,
@@ -43,7 +44,10 @@ varying float vStrength;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
   float a = 1.0 - smoothstep(0.0, 1.0, d);
-  gl_FragColor = vec4(uColor, a * sqrt(a) * vStrength);
+  a *= sqrt(a) * vStrength;
+  // a negative strength: a broad oval, dark most of the way out
+  if (vStrength < 0.0) a = max(0.0, min(1.0 - 0.4545 * d, 1.6667 * (1.0 - d))) * -vStrength;
+  gl_FragColor = vec4(uColor, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -64,7 +68,7 @@ export class ContactShadows {
   private readonly w = new Vector3();
   private readonly c = new Vector3();
 
-  constructor(private readonly max = 160) {
+  constructor(private readonly max = 200) {
     const geo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.strength = new InstancedBufferAttribute(new Float32Array(max), 1);
     this.strength.setUsage(DynamicDrawUsage);
@@ -91,18 +95,21 @@ export class ContactShadows {
     this.n = 0;
   }
 
-  /**
-   * The spots of one camel. `body`: also the soft oval under it (off where Low's blob shadow already
-   * darkens there).
-   */
-  add(view: CamelView, body: boolean) {
+  /** Low: a broad oval in place of a shadow, `w` × `l` metres. */
+  oval(x: number, z: number, yaw: number, w: number, l: number) {
+    this.put(x, z, yaw, w, l, -0.42);
+  }
+
+  /** The spots of one camel. `broad`: with Low's oval instead of the faint one under a real shadow. */
+  add(view: CamelView, broad: boolean) {
     const root = view.root;
     if (!root.visible || !root.parent?.visible) return;
     root.updateWorldMatrix(true, false);
     const mw = root.matrixWorld;
     const e = mw.elements;
     const yaw = Math.atan2(e[8], e[10]);
-    if (body) {
+    if (broad) this.oval(e[12], e[14], yaw, 1.5, 3.4);
+    else {
       // centred between the four feet (the camel's origin sits nearer the front legs)
       const feet = view.feet;
       this.c.set(0, 0, 0);

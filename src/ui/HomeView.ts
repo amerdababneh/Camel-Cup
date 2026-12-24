@@ -1,7 +1,7 @@
 import { GAME_TITLE, GAME_TITLE_AR } from '../config';
+import { canFullscreen, toggleFullscreen } from '../util/fullscreen';
 import { $, icon, show } from './dom';
 import { CROWN, GAMEPAD } from './mpArt';
-import { toggleFullscreen } from './SettingsView';
 import { TriviaCard } from './TriviaCard';
 
 export interface HomeHandlers {
@@ -15,7 +15,7 @@ export interface HomeHandlers {
 }
 
 /** Background art for the home screen: drop the image here (see README); the loading screen's gradient shows until it exists. */
-export const HOME_BG = `${import.meta.env.BASE_URL}ui/home-bg.jpg`;
+export const HOME_BG = `${import.meta.env.BASE_URL}ui/home-bg.webp`;
 
 /**
  * Home screen, between loading and the camel selection: key art, the game title, Single player and
@@ -32,7 +32,7 @@ export class HomeView {
   </div>
   <div class="home-center">
     <h1 class="sr-only">${GAME_TITLE} · ${GAME_TITLE_AR}</h1>
-    <div class="logo" role="img" aria-label="${GAME_TITLE} · ${GAME_TITLE_AR}"><img class="logo-img en" src="${import.meta.env.BASE_URL}ui/logo-en.webp" alt="" /><img class="logo-img ar" src="${import.meta.env.BASE_URL}ui/logo-ar.webp" alt="" /></div>
+    <div class="logo" role="img" aria-label="${GAME_TITLE} · ${GAME_TITLE_AR}"><img class="logo-img en" loading="lazy" src="${import.meta.env.BASE_URL}ui/logo-en.webp" alt="" /><img class="logo-img ar" loading="lazy" src="${import.meta.env.BASE_URL}ui/logo-ar.webp" alt="" /></div>
   </div>
   <div class="home-modes">
     <button class="btn primary home-play" id="btn-play">${icon('i-flag')}<span>Single player</span></button>
@@ -79,6 +79,7 @@ export class HomeView {
     $<HTMLButtonElement>('btn-practice').onclick = on.practice;
     $<HTMLButtonElement>('home-settings').onclick = on.settings;
     $<HTMLButtonElement>('home-full').onclick = () => toggleFullscreen();
+    show('home-full', canFullscreen());
     show('home', true);
   }
 

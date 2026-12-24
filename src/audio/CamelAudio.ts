@@ -1,3 +1,5 @@
+import { isTouchDevice } from '../util/device';
+
 /** Where the recorded sounds live (made by `npm run audio`, listed in public/audio/manifest.json). */
 export const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`;
 
@@ -21,13 +23,14 @@ function trim(buf: AudioBuffer, id: string): { gain: number; offset: number } {
   let peak = 0;
   let sum = 0;
   let onset = -1;
-  for (let i = 0; i < d.length; i++) {
+  // every fourth sample tells as much about a level, and there are millions
+  for (let i = 0; i < d.length; i += 4) {
     const a = Math.abs(d[i]);
     if (a > peak) peak = a;
-    sum += d[i] * d[i];
+    sum += a * a;
     if (onset < 0 && a > 0.04) onset = i;
   }
-  const rms = Math.sqrt(sum / d.length);
+  const rms = Math.sqrt((sum * 4) / d.length);
   const loop = id === 'atmosphere' || id === 'crowd_cheer' || id === 'music_loop';
   if (loop) return { gain: rms > 1e-4 ? Math.min(20, 0.2 / rms) : 1, offset: 0 };
   return { gain: peak > 1e-3 ? Math.min(6, 0.9 / peak) : 1, offset: Math.max(0, onset / buf.sampleRate - 0.004) };
@@ -61,19 +64,43 @@ export class CamelAudio {
   private crowd!: GainNode;
   private engines!: GainNode;
   private engineOsc: OscillatorNode[] = [];
-  private noise!: AudioBuffer;
+  /** Null until the sounds load. */
+  private noise: AudioBuffer | null = null;
+  private wanted = false;
   private ambienceVol = 0.8;
   private sfxVol = 0.9;
   muted = false;
+  private focused = true;
+  /** The player is elsewhere (another tab, window or app, or the phone is locked): all sound stops where it is and goes on from there on return. */
+  away = document.hidden;
+  /** True where the sound goes on while another window of this computer is in use: it then only stops with the page out of sight. */
+  keepsOn = () => false;
 
-  /** Must be called from a user gesture (browser autoplay rules). */
+  constructor() {
+    const check = (focused: boolean) => {
+      this.focused = focused;
+      this.away = document.hidden || (!focused && !isTouchDevice() && !this.keepsOn()); // on a phone the page can lose the focus while it is being played
+      this.follow();
+    };
+    document.addEventListener('visibilitychange', () => check(this.focused));
+    addEventListener('blur', () => check(false));
+    // a touch or a key means the player is here, whatever the browser said; and an iPhone may only let the sound go on with one
+    for (const type of ['focus', 'pointerdown', 'pointerup', 'keydown']) addEventListener(type, () => check(true), true);
+  }
+
+  /** Brings the sound in line with `away`: called on every change, also when one the browser was still busy with comes out late. */
+  private readonly follow = () => {
+    const ctx = this.ctx;
+    if (ctx && (ctx.state === 'running') === this.away) void (this.away ? ctx.suspend() : ctx.resume()).catch(() => {});
+  };
+
+  /** Must be called from a user gesture (browser autoplay rules). The sounds themselves come with `load`. */
   start() {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
-    }
+    if (this.ctx) return this.follow();
     const ctx = new AudioContext();
     this.ctx = ctx;
+    ctx.addEventListener('statechange', this.follow);
+    this.follow();
     this.master = ctx.createGain();
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
@@ -85,24 +112,36 @@ export class CamelAudio {
     this.sfxBus.connect(this.master);
     this.voiceBus.connect(ctx.destination); // past the compressor, so the crowd can't pump the voice
     this.applyVolumes();
+    this.crowd = ctx.createGain();
+    this.crowd.gain.value = 0;
+    this.engines = ctx.createGain();
+    this.engines.gain.value = 0;
+    if (this.wanted) this.fill();
+  }
 
-    const len = ctx.sampleRate * 3;
-    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+  /** Lets the sounds load (as soon as sound is allowed): called when what the player is waiting to see is there. */
+  load() {
+    if (this.wanted) return;
+    this.wanted = true;
+    if (this.ctx) this.fill();
+  }
+
+  private fill() {
+    const ctx = this.ctx!;
+    // three seconds of noise, at a rate that covers what is made of it (nothing above 3 kHz)
+    const rate = 12000;
+    this.noise = ctx.createBuffer(1, rate * 3, rate);
     const data = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
 
     // crowd murmur: band-passed noise
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 800;
     bp.Q.value = 0.55;
-    this.crowd = ctx.createGain();
-    this.crowd.gain.value = 0;
     this.loop(1).connect(bp).connect(this.crowd).connect(this.ambienceBus);
 
     // convoy: low saw drones plus rumble noise
-    this.engines = ctx.createGain();
-    this.engines.gain.value = 0;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.frequency.value = 320;
@@ -129,6 +168,11 @@ export class CamelAudio {
   /** The audio context once started (the commentator decodes its clips with it). */
   get context(): AudioContext | null {
     return this.ctx;
+  }
+
+  /** For a sound of the moment: null while the player is away, or all of them would come at once on return. */
+  private get live(): AudioContext | null {
+    return this.away ? null : this.ctx;
   }
 
   /** Fetch and decode the recorded sound effects, then swap the synthesised crowd for them. */
@@ -213,7 +257,7 @@ export class CamelAudio {
 
   /** Play a recorded one-shot sample. Returns false if it isn't loaded. */
   private sample(id: string, volume: number, rate = 1, pan = 0, bus: GainNode = this.sfxBus): boolean {
-    const ctx = this.ctx;
+    const ctx = this.live;
     const buf = this.samples.get(id);
     if (!ctx || !buf) return false;
     const s = ctx.createBufferSource();
@@ -240,8 +284,8 @@ export class CamelAudio {
 
   /** Crowd excitement 0..1: murmur at rest, cheering as it rises, never below `floor` (the race's steady roar under the caller). */
   setCrowd(level: number, floor = 0) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
+    const t = this.live?.currentTime;
+    if (t === undefined) return;
     if (this.crowdCheer) {
       // recorded crowd: the venue bed stays at 0.1, the cheering rises with the race (the synthesised murmur stays off)
       this.crowd.gain.setTargetAtTime(0, t, 0.3);
@@ -276,8 +320,8 @@ export class CamelAudio {
 
   /** level 0..1 (how many cars are near), speed m/s (engine pitch). */
   setEngines(level: number, speed: number) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
+    const t = this.live?.currentTime;
+    if (t === undefined) return;
     this.engines.gain.setTargetAtTime(level * 0.55, t, 0.2);
     const k = 1 + Math.min(1.2, speed / 14) * 0.9;
     this.engineOsc.forEach((o, i) => o.frequency.setTargetAtTime([52, 77, 104][i] * k, t, 0.4));
@@ -289,7 +333,7 @@ export class CamelAudio {
    * up to 6×, hiss and all). Many overlapping footfalls then stay a soft patter instead of a wash of noise.
    */
   private stepSample(id: string, volume: number, rate: number, pan: number): boolean {
-    const ctx = this.ctx;
+    const ctx = this.live;
     const buf = this.samples.get(id);
     if (!ctx || !buf) return false;
     const trimmed = this.sampleTrim.get(id) ?? { gain: 1, offset: 0 };
@@ -315,7 +359,7 @@ export class CamelAudio {
 
   /** Padded footfall on sand: a recorded step when there are some, else a synthesised thud. */
   footfall(volume: number, pan = 0) {
-    const ctx = this.ctx;
+    const ctx = this.live;
     if (!ctx || volume <= 0.01) return;
     const step = this.steps[(Math.random() * this.steps.length) | 0];
     if (step && this.stepSample(step, 0.5 * volume, 0.88 + Math.random() * 0.24, pan)) return;
@@ -342,10 +386,10 @@ export class CamelAudio {
    * `double` gives the owner's "beep-beep".
    */
   horn(volume: number, pan = 0, pitch = 1, double = false) {
-    const ctx = this.ctx;
+    const ctx = this.live;
     if (!ctx || volume <= 0.02) return;
     // the recorded horn when it loaded (each car a little different in pitch); else the synthesised one
-    if (this.sample('car_horn', 0.55 * volume, pitch, pan)) return;
+    if (this.sample('car_horn', 0.81 * volume, pitch, pan)) return;
     const t0 = ctx.currentTime;
     const p = ctx.createStereoPanner();
     p.pan.value = Math.max(-1, Math.min(1, pan));
@@ -374,7 +418,7 @@ export class CamelAudio {
 
   /** Official start: a long low horn. */
   startHorn() {
-    const ctx = this.ctx;
+    const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime;
     const lp = ctx.createBiquadFilter();
@@ -394,7 +438,7 @@ export class CamelAudio {
 
   /** Booms swinging up: metallic clank. */
   barrier() {
-    const ctx = this.ctx;
+    const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -416,7 +460,7 @@ export class CamelAudio {
   }
 
   beep(high = false) {
-    const ctx = this.ctx;
+    const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime;
     const o = ctx.createOscillator();

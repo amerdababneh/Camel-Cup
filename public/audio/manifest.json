@@ -1,7 +1,15 @@
 {
  "chant": [
+  "after",
+  "bunch",
+  "bye",
+  "change",
   "col",
+  "distance",
   "fill1",
+  "fill2",
+  "finish",
+  "gap",
   "n_asifa",
   "n_barq",
   "n_dhahab",
@@ -19,6 +27,7 @@
   "n_suhail",
   "n_thuraya",
   "num",
+  "photo",
   "start",
   "welcome"
  ],
@@ -30,7 +39,6 @@
   "step_1",
   "step_2",
   "step_3",
-  "step_4",
   "camel_grunt_1",
   "camel_grunt_2",
   "car_horn"

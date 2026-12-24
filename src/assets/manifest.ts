@@ -1,14 +1,15 @@
 /**
- * Every model file the game loads. Files live in `Camel/assets/models/<group>/`; the `?url` import lets
- * Vite serve them in dev and copy them (content-hashed) into the build.
+ * Every model file the game loads. The originals live in `assets/models/<group>/`; what ships are the small copies
+ * tools/shrink-models.mjs makes of them. The `?url` import lets Vite serve them in dev and copy them (content-hashed)
+ * into the build.
  */
-import camelUrl from '../../assets/models/camel/camel.glb?url';
-import fahadUrl from '../../assets/models/people/fahad.glb?url';
-import omarUrl from '../../assets/models/people/omar.glb?url';
-import bushLargeUrl from '../../assets/models/plants/bush-large.glb?url';
-import bushesUrl from '../../assets/models/plants/bushes.glb?url';
-import datePalmUrl from '../../assets/models/plants/date-palm.glb?url';
-import rifleUrl from '../../assets/models/props/rifle.glb?url';
+import camelUrl from '../../assets/generated/camel.glb?url';
+import fahadUrl from '../../assets/generated/fahad.glb?url';
+import omarUrl from '../../assets/generated/omar.glb?url';
+import bushLargeUrl from '../../assets/generated/bush-large.glb?url';
+import bushesUrl from '../../assets/generated/bushes.glb?url';
+import datePalmUrl from '../../assets/generated/date-palm.glb?url';
+import rifleUrl from '../../assets/generated/rifle.glb?url';
 
 export interface ModelEntry {
   url: string;
@@ -19,13 +20,13 @@ export interface ModelEntry {
 }
 
 export const MODELS = {
-  camel: { url: camelUrl, label: 'Racing camels', bytes: 975_444 },
-  fahad: { url: fahadUrl, label: 'Spectators', bytes: 1_114_560 },
-  omar: { url: omarUrl, label: 'Young spectators', bytes: 773_920 },
-  rifle: { url: rifleUrl, label: 'Ardah rifles', bytes: 569_148 },
-  datePalm: { url: datePalmUrl, label: 'Date palms', bytes: 248_300 },
-  bushLarge: { url: bushLargeUrl, label: 'Desert scrub', bytes: 131_172 },
-  bushes: { url: bushesUrl, label: 'Garden planting', bytes: 472_900 },
+  camel: { url: camelUrl, label: 'Racing camels', bytes: 332_000 },
+  fahad: { url: fahadUrl, label: 'Spectators', bytes: 298_000 },
+  omar: { url: omarUrl, label: 'Young spectators', bytes: 138_000 },
+  rifle: { url: rifleUrl, label: 'Ardah rifles', bytes: 48_000 },
+  datePalm: { url: datePalmUrl, label: 'Date palms', bytes: 108_000 },
+  bushLarge: { url: bushLargeUrl, label: 'Desert scrub', bytes: 27_000 },
+  bushes: { url: bushesUrl, label: 'Garden planting', bytes: 73_000 },
 } satisfies Record<string, ModelEntry>;
 
 export type ModelKey = keyof typeof MODELS;

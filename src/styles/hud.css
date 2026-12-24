@@ -3,8 +3,9 @@
 
 .hud { position: absolute; inset: 0; }
 
-/* ---- multiplayer: the riders' names over their camels, on a stem in the cloth's colour */
-.rider-tags { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+/* ---- the names over the camels, on a stem in the cloth's colour */
+.rider-tags { --tag: clamp(11px, 0.9vw, 16px); position: absolute; inset: 0; overflow: hidden; pointer-events: none; isolation: isolate; } /* the bars and messages lie over the names */
+.hud.tv .rider-tags { --tag: clamp(11px, 0.95vw, 36px); } /* read from across the room */
 .rider-tag {
   position: absolute;
   top: 0;
@@ -17,19 +18,39 @@
   background: rgba(8, 32, 68, 0.82);
   box-shadow: 0 0 0 2px var(--c), 0 3px 8px rgba(0, 20, 50, 0.45);
   color: #fff;
-  font-size: clamp(15px, 1.8vw, 40px);
+  font-size: calc(var(--tag) * 1.15);
   white-space: nowrap;
+  transform-origin: 0 0;
   will-change: transform;
+  transition: opacity 0.2s;
 }
 .rider-tag b { font: 800 1em/1.25 var(--font); text-shadow: var(--shadow-text); }
+/* ridden by the computer: the camel's own name, smaller and quieter than a player's */
+.rider-tag.camel { font-size: var(--tag); background: rgba(8, 32, 68, 0.62); box-shadow: 0 0 0 1.5px var(--c); }
+.rider-tag.camel b { font-weight: 700; }
+/* ridden on this screen */
+.rider-tag.me { color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
+.rider-tag.me b { text-shadow: none; }
 .rider-tag .cloth { width: 1.85em; height: 1.5em; border-radius: 0.5em; font-size: 0.75em; }
+/* over the line: where it came in, in the podium's colours, instead of its number */
+.rider-tag .place { min-width: 1.6em; padding: 0 0.4em; border-radius: 999px; background: rgba(255, 255, 255, 0.24); font: 800 0.9em/1.5 var(--font); text-align: center; }
+.rider-tag .p1 { color: var(--gold-ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
+.rider-tag .p2 { color: var(--ink); background: linear-gradient(180deg, #fff, #b9c6e8); }
+.rider-tag .p3 { color: var(--gold-ink); background: linear-gradient(180deg, #f2c4a0, #c98458); }
+.rider-tag.me .place { color: #fff; background: var(--gold-ink); }
+/* who won stands at the foot of the picture, clear of the camels and their names; on a phone still riding, above the speedometer */
+.banner.finish { top: auto; bottom: 7%; }
+.banner.finish .b-main { font-size: clamp(34px, 5.2vw, 72px); }
+@media not all and (hover: hover) and (pointer: fine) { .hud:not(.finished):not(.tv) ~ .banner.finish { bottom: 27%; } }
 .rider-tag::after { content: ''; position: absolute; top: calc(100% + 2px); left: 50%; width: 3px; height: var(--stem, 0); margin-left: -1.5px; border-radius: 2px; background: var(--c); }
 /* its phone is away: the computer rides */
 .rider-tag.away { opacity: 0.55; }
+/* behind the bars or the standings, or too far away */
+.rider-tag.out { opacity: 0; }
 
 /* ---- multiplayer host: the race as a TV broadcast, with everyone's standing instead of one rider's cards */
 .tv-live, .tv-board { display: none; }
-.hud.tv .pos-card, .hud.tv .stamina-pill { display: none; }
+.hud.tv .pos-card, .hud.tv .stamina-pill, .hud.tv .speedo { display: none; }
 .hud.tv { --row: clamp(24px, 2.6vw, 60px); }
 .hud.tv .tv-live {
   display: flex;
@@ -80,8 +101,8 @@
 .tv-board .cloth { width: 1.7em; height: 1.4em; font-size: 0.85em; }
 .tv-board span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
 .tv-board .ridden { color: #fff; font-weight: 800; background: rgba(255, 191, 33, 0.3); }
-.tv-board .home b { color: var(--gold-hi); }
-.co-dot.ridden { top: 7px; z-index: 1; width: 22px; height: 22px; margin-left: -11px; background: var(--c); box-shadow: 0 0 0 3px #fff, 0 2px 4px rgba(0, 0, 0, 0.5); }
+.tv-board .finished b { color: var(--gold-hi); }
+.co-dot.ridden { top: 7px; width: 22px; height: 22px; margin-left: -11px; background: var(--c); box-shadow: 0 0 0 3px #fff, 0 2px 4px rgba(0, 0, 0, 0.5); }
 
 /* ---- top left */
 .hud-tl { position: absolute; top: var(--gutter); left: var(--gutter); display: grid; justify-items: start; gap: 10px; }
@@ -132,14 +153,15 @@
 }
 .sp-ico { width: 22px; height: 22px; color: #fff; flex: none; }
 .sp-bar { position: relative; flex: 1; height: 20px; border-radius: 999px; background: rgba(0, 0, 0, 0.5); box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5); overflow: hidden; }
+/* the fills are as wide as the bar and slide in from the left: moving them costs no layout or paint */
+.sp-bar span { position: absolute; inset: 2px; border-radius: 999px; overflow: hidden; }
 .sp-bar i {
-  position: absolute;
-  inset: 2px auto 2px 2px;
-  max-width: calc(100% - 4px);
+  display: block;
+  height: 100%;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--green-hi), var(--green) 50%, var(--green-lo));
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
-  transition: width 0.15s linear, background 0.3s;
+  will-change: transform;
 }
 .stamina-pill.low .sp-bar i { background: linear-gradient(180deg, #ffd36a, #ff9b2a 50%, #d86a00); }
 .stamina-pill.spent .sp-bar i { background: linear-gradient(180deg, #ff8b7e, var(--red) 50%, #b8261a); }
@@ -149,23 +171,27 @@
 /* course strip: gold fill to the player's camel, dots for the field, chequered flag at the end */
 .course { position: relative; width: 100%; height: 34px; }
 .co-line { position: absolute; left: 0; right: 26px; top: 14px; height: 8px; border-radius: 999px; background: rgba(13, 60, 120, 0.75); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); overflow: hidden; }
-.co-line i { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); }
+.co-line i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); transform: translateX(-100%); will-change: transform; }
 .co-dots { position: absolute; left: 0; right: 26px; top: 0; bottom: 0; }
+/* each dot rides on a layer as wide as the strip, so sliding the layer by a percentage slides the dot along the strip */
+.co-dots > span { position: absolute; inset: 0; will-change: transform; }
+.co-dots > .ridden { z-index: 1; }
+.co-dots > .me { z-index: 2; }
 .co-dot {
   position: absolute;
   top: 11px;
+  left: 0;
   width: 14px;
   height: 14px;
   margin-left: -7px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 0 0 2.5px var(--c), 0 2px 3px rgba(0, 0, 0, 0.4);
-  transition: left 0.12s linear;
 }
 .co-me {
   position: absolute;
   top: -1px;
-  z-index: 2;
+  left: 0;
   width: 36px;
   height: 36px;
   margin-left: -18px;
@@ -175,7 +201,6 @@
   color: #fff;
   background: radial-gradient(circle at 50% 30%, var(--gold-hi), var(--gold) 55%, var(--gold-lo));
   box-shadow: 0 0 0 2.5px #fff, 0 3px 0 #9a4a00, 0 0 16px rgba(255, 197, 58, 0.7);
-  transition: left 0.12s linear;
 }
 .co-me svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 0 rgba(90, 42, 0, 0.6)); }
 .co-flag { position: absolute; right: -6px; top: 1px; width: 32px; height: 32px; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45)); }
@@ -200,8 +225,49 @@
 .left-pill small { font: 800 17px/1 var(--font); text-transform: uppercase; text-shadow: var(--shadow-text); }
 
 
+/* ---- the rider's speed on a car's speedometer, blue up to Pace and gold for a Sprint; it comes up as the race starts.
+   On a phone it rises from the bottom edge beside the rider's own camel, clear of the thumbs and the drift arrows */
+.speedo {
+  --d: clamp(100px, min(22vh, 26vw), 210px);
+  position: absolute;
+  left: max(31%, env(safe-area-inset-left, 0px) + 172px + var(--d) / 2);
+  bottom: calc(env(safe-area-inset-bottom, 0px) - var(--d) * 0.2);
+  translate: -50% 0;
+  width: var(--d);
+  height: var(--d);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #1d5fae, #0b2f63 62%, #071f45);
+  box-shadow: 0 0 0 3px var(--edge), 0 0 0 5px var(--deep), 0 8px 22px rgba(0, 30, 80, 0.45);
+  font-size: calc(var(--d) / 120);
+  text-align: center;
+  transition: opacity 0.4s, translate 0.4s;
+}
+.hud:not(.racing) .speedo, .hud.finished .speedo { opacity: 0; translate: -50% 60%; }
+.speedo svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
+.sd-pace { stroke: var(--blue-hi); stroke-width: 6; }
+.sd-sprint { stroke: var(--gold); stroke-width: 6; }
+.sd-ticks { stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.6; }
+.sd-nums { fill: rgba(255, 255, 255, 0.85); font: 700 9px var(--font); text-anchor: middle; }
+.speedo > i { position: absolute; inset: 0; transform: rotate(-120deg); transition: transform 0.15s linear; will-change: transform; }
+.speedo > i::before { content: ''; position: absolute; left: 48%; top: 4%; width: 4%; height: 24%; background: var(--red); clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%); }
+.speedo b { position: absolute; left: 0; right: 0; top: 37%; font: 800 32em/1 var(--font); font-variant-numeric: tabular-nums; text-shadow: var(--shadow-text); }
+.speedo small { position: absolute; left: 0; right: 0; top: 64%; font: 700 11em/1 var(--font); color: var(--muted); }
+/* held upright there is room under the camel, unless the buttons are there: then it stands on the arrows */
+@media (orientation: portrait) {
+  .speedo { left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + var(--gutter)); }
+  html:not(.fingers) .speedo { left: calc(var(--gutter) + var(--d) / 2); bottom: calc(var(--gutter) + 116px); }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  html:not(.fingers) .speedo { bottom: calc(var(--gutter) + 84px); }
+}
+/* with a mouse there are no arrows: the corner is free */
+@media (hover: hover) and (pointer: fine) {
+  .speedo, html:not(.fingers) .speedo { left: calc(var(--gutter) + 8px + var(--d) / 2); bottom: calc(var(--gutter) + 8px); }
+}
+
 /* ---- race buttons */
-.controls { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
+.controls { position: absolute; left: 0; right: 0; bottom: 0; height: 0; transition: opacity 0.4s; }
+.hud.finished ~ .controls { opacity: 0; pointer-events: none; } /* the ride is over */
 .c-steer { position: absolute; left: calc(var(--gutter) + 8px); bottom: calc(var(--gutter) + 8px); display: flex; gap: 16px; }
 .c-modes { position: absolute; right: calc(var(--gutter) + 8px); bottom: calc(var(--gutter) + 8px); display: flex; align-items: flex-end; gap: 18px; }
 
@@ -352,7 +418,7 @@
 
 /* ---- two-finger controls: the race view is the touch area (the buttons go) */
 .swipe-zone { display: none; }
-.controls.fingers .swipe-zone {
+.fingers .swipe-zone {
   display: grid;
   grid-template-columns: 1fr 1fr;
   position: fixed;
@@ -364,7 +430,7 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.controls.fingers .c-modes, .controls.fingers .c-steer { display: none; }
+.fingers .c-modes, .fingers .c-steer { display: none; }
 .sz-half { position: relative; }
 .sz-half::after { content: ''; position: absolute; inset: 0; opacity: 0; }
 .sz-half.left::after { background: radial-gradient(ellipse at 30% 70%, var(--c-flash, rgba(255, 210, 80, 0.35)), transparent 60%); }

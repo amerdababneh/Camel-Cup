@@ -12,8 +12,8 @@ export interface CamelView {
   readonly root: Group;
   /** Camel origin → tip of the nose while running (race distance is measured at the nose). */
   readonly nose: number;
-  /** Height of the top of the robot jockey, for the "you" marker. */
-  readonly markerHeight: number;
+  /** Height of the top of the robot jockey, where the name over it stands. */
+  readonly tagHeight: number;
   /**
    * Where the hooves are, in the camel's own space (root), with y = height above the sand; updated by
    * `update`. Empty when the visual has no feet to track. Used for the contact shadows.

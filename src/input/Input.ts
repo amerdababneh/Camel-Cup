@@ -2,6 +2,7 @@ import type { PlayerInput, RunMode } from './PlayerInput';
 import type { TwoFinger } from './TwoFinger';
 
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+const RUN_KEYS: Record<string, RunMode> = { KeyW: 'sprint', ArrowUp: 'sprint', Space: 'sprint', KeyS: 'pace', ArrowDown: 'pace' };
 
 /** On-screen buttons: hold arrows, PACE or SPRINT. */
 export interface TouchState {
@@ -18,7 +19,7 @@ export function readTouch(touch: TouchState, fingers: TwoFinger | null) {
   return { mode, steer, drive } as const;
 }
 
-/** Keyboard + on-screen buttons. W/↑ sprint, S/↓ pace, Space switches, A/D or ←/→ drift. */
+/** Keyboard + on-screen buttons. Hold W/↑ or Space to sprint, S/↓ to pace, A/D or ←/→ to drift. */
 export class Input {
   private held = new Set<string>();
   private pressed = new Set<string>();
@@ -53,9 +54,9 @@ export class Input {
     this.lastRead = now;
     const touch = readTouch(this.touch, this.fingers);
     const steer = Number(h.has('KeyD') || h.has('ArrowRight')) - Number(h.has('KeyA') || h.has('ArrowLeft')) || touch.steer;
-    if (h.has('KeyW') || h.has('ArrowUp') || h.has('Space')) return { mode: 'sprint', steer };
-    if (h.has('KeyS') || h.has('ArrowDown')) return { mode: 'pace', steer };
-    return { ...touch, steer };
+    let mode: RunMode | undefined;
+    for (const code of h) mode = RUN_KEYS[code] ?? mode; // as with the buttons, the last one pressed wins
+    return mode ? { mode, steer } : { ...touch, steer };
   }
 
   endFrame() {

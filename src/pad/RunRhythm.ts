@@ -55,10 +55,15 @@ export class RunRhythm {
     return true;
   }
 
-  /** A left/right pair starts pace. Only alternating taps extend it. */
+  /** A left/right pair starts pace; out of a run the first tap does. The same side twice is a missed beat, never a stop. */
   tap(side: Side, now: number): boolean {
-    if (this.mode === 'sprint' || now - this.lastAt >= RHYTHM.stop) this.reset();
-    if (this.lastSide === side) return false;
+    const running = this.mode === 'sprint';
+    if (running || now - this.lastAt >= RHYTHM.stop) this.reset();
+    if (running) this.mode = 'pace';
+    if (this.lastSide === side) {
+      if (this.mode) this.lastAt = now;
+      return false;
+    }
     if (this.lastSide) this.mode = 'pace';
     this.lastAt = now;
     this.lastSide = side;

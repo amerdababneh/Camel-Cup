@@ -1,6 +1,6 @@
 # Commentary script
 
-29 takes, 206 phrases. 21858 characters to record, 11674 of them spoken.
+30 takes, 214 phrases. 22519 characters to record, 12090 of them spoken.
 
 ## بَرْق
 
@@ -352,3 +352,16 @@
 | After the winner | مَبْروك، أَلْف مَبْروك لِلفايِز، تِسْتاهِل السِّباق |
 | After the winner | شَوط قَوي، شَوط ما يِنْسى، يَعْطِيكُم العافْيَة يا جَماعَة |
 | After the winner | وحَظّ أَوْفَر لِلباقِين، والمِيدان يِجْمَعْنا دايِم |
+
+## Goodbye, a different one after each race
+
+| When | Text |
+|---|---|
+| Goodbye, a different one after each race | في أَمان الله يا أَهْل الهِجِن، نْشوفْكُم على خير |
+| Goodbye, a different one after each race | مَع السَّلامَة يا جَماعَة، والمَوْعِد الشَّوط الجاي |
+| Goodbye, a different one after each race | انْتَهى الشَّوط، والفَرْحَة ما انْتَهَت، تِصْبِحون على خير |
+| Goodbye, a different one after each race | شَرَّفْتونا ونَوَّرْتونا، وحَيّاكُم الله في كِلّ شَوط |
+| Goodbye, a different one after each race | نِلْتِقي قِرِيب إِن شاء الله، وعَسى هِجِنْكُم دايِم سَبّاقَة |
+| Goodbye, a different one after each race | لا تِبْعِدون، لا تِبْعِدون، الشَّوط الجاي أَحْمى |
+| Goodbye, a different one after each race | القَهْوَة جاهْزَة، والتَّمْر حاضِر، ونْشوفْكُم الشَّوط الجاي |
+| Goodbye, a different one after each race | إِلى هِنا ونِنْهي شَوطْنا، فِمان الله |

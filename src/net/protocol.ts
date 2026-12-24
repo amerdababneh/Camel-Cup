@@ -9,7 +9,7 @@ import type { CamelDef } from '../race/field';
  * below is dropped. Turn ownership is by device token ↔ camel, never by what a message claims.
  */
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 4;
 /** Per-game room namespace on the PeerJS broker, so other Orbit games never meet these rooms. */
 export const NET_PREFIX = 'orbit-camel-';
 /** Phones the host accepts: one per camel. */
@@ -28,7 +28,6 @@ export type GuestMsg =
   | { t: 'hello'; v: number; token: string; name: string }
   | { t: 'pick'; post: number } // 1..8, 0 = give the camel back
   | { t: 'name'; name: string }
-  | { t: 'start' } // the captain (first phone) starts the race
   | { t: 'ready' } // the race has loaded on this phone
   | { t: 'in'; mode: RideMode | null; drive: number; steer: -1 | 0 | 1 }
   | { t: 'ping'; at: number }
@@ -48,8 +47,6 @@ export interface SeatView {
   speed: number;
   /** stamina, 100 = average */
   stamina: number;
-  /** 1..5 in half steps */
-  stars: number;
   /** The rider's name, or null when the computer rides it. */
   rider: string | null;
   /** The rider's phone is connected right now. */
@@ -65,7 +62,6 @@ export interface LobbyMsg {
   seats: SeatView[];
   /** This phone's camel, 0 = none picked yet. */
   you: number;
-  captain: boolean;
   /** Start has been pressed: the race begins once it has loaded on every rider's phone. */
   waiting: boolean;
 }
@@ -119,6 +115,7 @@ export interface ResultRow {
   accent: string;
   rider: string | null;
   place: number;
+  /** Seconds; 0 when it had not reached the line by the end. */
   time: number;
 }
 
@@ -128,7 +125,7 @@ export type HostMsg =
   | { t: 'field'; camels: CamelDef[] } // the camels of the next race, so every phone builds the same ones
   | LobbyMsg
   | RaceMsg
-  | { t: 'results'; rows: ResultRow[]; you: number }
+  | { t: 'results'; distance: number; rows: ResultRow[]; you: number }
   | { t: 'pong'; at: number }
   | { t: 'closing'; ended?: boolean }
   | { t: 'bye' }
@@ -185,8 +182,6 @@ export function validateGuest(raw: unknown): GuestMsg | null {
       const name = sanitizeName(m.name);
       return name ? { t: 'name', name } : null;
     }
-    case 'start':
-      return { t: 'start' };
     case 'ready':
       return { t: 'ready' };
     case 'in':

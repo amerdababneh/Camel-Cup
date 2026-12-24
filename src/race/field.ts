@@ -1,37 +1,42 @@
 import { CLOTH_COLORS, RACE } from '../config';
 import type { CamelLook } from '../camel/types';
 
-export type Style = 'front' | 'stalker' | 'closer';
-
-export const STYLE_LABEL: Record<Style, string> = {
-  front: 'Front-runner',
-  stalker: 'Stalker',
-  closer: 'Closer',
-};
-
 export interface CamelDef {
   post: number; // 1-based post position / neck number
   name: string;
   /** Name in Arabic script. */
   nameAr: string;
   meaning: string;
-  style: Style;
+  /** What sets one camel apart from the next, and the only thing: all stamina (0) to all speed (1). No mix is better than another. */
+  mix: number;
   topSpeed: number; // m/s
-  accel: number; // m/s²
   stamina: number; // energy capacity multiplier
   look: CamelLook;
-  ratings: { speed: number; stamina: number; accel: number; class: number }; // 0..1, for UI
 }
 
 /**
- * Fraction of top speed at which this camel, run evenly, spends `budget` of its stamina over any race distance.
+ * Fraction of top speed at which this camel, run evenly, spends its stamina (the `cruiseBudget` of it) over any race distance.
  * (The drain per second is drain/d × (f − 0.75)² / stamina and the race lasts d / (f × top).)
  */
-export function cruiseEffort(d: Pick<CamelDef, 'topSpeed' | 'stamina'>, budget: number = RACE.cruiseBudget): number {
-  const c = (d.topSpeed * d.stamina * budget) / RACE.drain;
+export function cruiseEffort(d: Pick<CamelDef, 'topSpeed' | 'stamina'>): number {
+  const c = (d.topSpeed * d.stamina * RACE.cruiseBudget) / RACE.drain;
   // (f − 0.75)² / f = c  →  f² − (1.5 + c) f + 0.5625 = 0
   const b = 1.5 + c;
   return Math.min(1, (b + Math.sqrt(b * b - 2.25)) / 2);
+}
+
+/** The best share of the course to sprint, up to the line: the more stamina, the longer. */
+export const sprintShare = (d: Pick<CamelDef, 'mix'>) => 0.485 - 0.125 * d.mix;
+
+/**
+ * Top speed and stamina for a mix of the two. Speed costs stamina along a curve tuned in race simulations: ridden equally well,
+ * by a person or the computer, every mix comes home in the same time, at every distance (to about a tenth of a second).
+ */
+function build(mix: number): Pick<CamelDef, 'mix' | 'topSpeed' | 'stamina'> {
+  const topSpeed = 12.5 + 0.8 * mix;
+  const even = 11.982 - 0.2 * mix + 0.07 * mix * mix; // the speed it can hold from start to finish
+  const f = even / topSpeed;
+  return { mix, topSpeed, stamina: (RACE.drain * (f - 0.75) ** 2) / (f * topSpeed) };
 }
 
 const NAMES: [string, string, string][] = [
@@ -53,37 +58,20 @@ function shuffle<T>(a: T[]): T[] {
   return r;
 }
 
-/** A balanced random field: faster camels have less stamina, so none is simply best. */
+/** A random field: every camel as good as the next, in mixes of speed and stamina spread evenly from one end to the other. */
 export function makeField(n: number = RACE.fieldSize): CamelDef[] {
   const names = shuffle(NAMES);
   const coats = shuffle(COATS);
-  const styles = shuffle<Style>(['front', 'front', 'front', 'stalker', 'stalker', 'stalker', 'stalker', 'closer', 'closer', 'closer']);
-  return Array.from({ length: n }, (_, i) => {
-    const q = Math.random();
-    // speed costs stamina along a curve tuned in race simulations: a fast camel and a stayer finish level when each is run well
-    const topSpeed = 12.5 + 0.8 * q;
-    const form = (Math.random() - 0.5) * 0.16; // a little class between camels, shown in the star rating
-    const evenSpeed = 11.9 + 0.07 * (0.5 - q) + form;
-    const f = evenSpeed / topSpeed;
-    const stamina = (RACE.drain * (f - 0.75) ** 2) / (f * topSpeed);
-    const accel = 1.7 + Math.random() * 0.7;
+  const mixes = shuffle(Array.from({ length: n }, (_, i) => (i + Math.random()) / n));
+  return mixes.map((mix, i) => {
     const [cloth, accent] = CLOTH_COLORS[i % CLOTH_COLORS.length];
     return {
       post: i + 1,
       name: names[i][0],
       nameAr: names[i][2],
       meaning: names[i][1],
-      style: styles[i % styles.length],
-      topSpeed,
-      accel,
-      stamina,
+      ...build(mix),
       look: { number: i + 1, coat: coats[i % coats.length], cloth, accent },
-      ratings: {
-        speed: (topSpeed - 12.3) / 1.1,
-        stamina: (stamina - 0.45) / 1.05,
-        accel: (accel - 1.6) / 0.85,
-        class: (form + 0.08) / 0.16,
-      },
     };
   });
 }

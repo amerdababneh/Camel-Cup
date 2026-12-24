@@ -1,5 +1,6 @@
-import { tiledInstances, type TileItem } from '../util/tiles';
-import { addMirage, registerNormalMap } from './surfaceFx';
+import { InstanceField, shadowOnly, type FieldItem } from '../util/InstanceField';
+import { mergeStill, paint, paintedMaterial } from '../util/painted';
+import { surfaceMaterial, white } from './surfaceFx';
 import {
   BoxGeometry,
   BufferAttribute,
@@ -24,8 +25,9 @@ import {
   Vector3,
   type Material,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURSE, LEFT_ROAD, RIGHT_ROAD, TRACK } from '../config';
-import { bannerTexture, boardTexture, signTexture, stripeTexture, surfaceMap } from './textures';
+import { bannerTexture, boardTexture, reliefMap, signTexture, stripeTexture, surfaceMap } from './textures';
 import { HALF, ROADS, ROAD_TILE, TILE, type Surfaces } from './surfaces';
 
 export const W = TRACK.width;
@@ -73,51 +75,46 @@ export function buildSurfaces(data: Surfaces, berms: { left: [number, number][];
   // one texture across the whole surface (lanes, prints and the packed strips by the rails line up with
   // the course), repeating every 16 m along it. The surface runs on past both rails, as loose sand, to the
   // roads' shoulders, so no open desert shows between the course and the roads.
-  const map = surfaceMap(data.track.map, false, true);
-  const normalMap = surfaceMap(data.track.normalMap, true, true);
+  const map = surfaceMap(data, 'track', true);
+  const relief = reliefMap(true);
   map.repeat.set(1, LEN / TILE);
-  normalMap.repeat.set(1, LEN / TILE);
-  const trackMat = new MeshStandardMaterial({ map, normalMap, roughness: 0.96 });
-  registerNormalMap(trackMat);
-  addMirage(trackMat);
-  const surface = new Mesh(new PlaneGeometry(2 * HALF, LEN).rotateX(-Math.PI / 2), trackMat);
+  relief.repeat.set(1, LEN / TILE);
+  const surface = new Mesh(white(new PlaneGeometry(2 * HALF, LEN).rotateX(-Math.PI / 2)), surfaceMaterial(map, { grain: 'track', map: relief, scale: 1 }, 0.96));
   surface.position.set(0, 0.02, ZMID);
   surface.receiveShadow = true;
   out.push(surface);
 
   // asphalt roads: one texture across each road (its lane lines and the sand along its edges line up with
   // the road), repeating every 18 m; the aggregate's relief is a fine normal map tiled every 2.5 m
-  const grain = surfaceMap(data.asphalt.grain, true);
   for (const [i, { inner, outer }] of ROADS.entries()) {
     const w = Math.abs(outer - inner) + 2; // 1 m sand shoulder each side
-    const tex = surfaceMap(data.asphalt.roads[i], false, true);
+    const tex = surfaceMap(data, i ? 'right' : 'left', true);
     tex.repeat.set(1, LEN / ROAD_TILE);
-    const nrm = grain.clone();
-    nrm.needsUpdate = true;
-    nrm.repeat.set(w / 2.5, LEN / 2.5);
-    const mat = new MeshStandardMaterial({ map: tex, normalMap: nrm, roughness: 0.9 });
-    mat.normalScale.set(0.45, 0.45);
-    registerNormalMap(mat);
-    addMirage(mat);
-    const road = new Mesh(new PlaneGeometry(w, LEN).rotateX(-Math.PI / 2), mat);
+    const grain = reliefMap();
+    grain.repeat.set(w / 2.5, LEN / 2.5);
+    const road = new Mesh(white(new PlaneGeometry(w, LEN).rotateX(-Math.PI / 2)), surfaceMaterial(tex, { grain: 'grain', map: grain, scale: 0.45 }, 0.9));
     road.position.set((inner + outer) / 2, 0.015, ZMID);
     road.receiveShadow = true;
     out.push(road);
   }
 
   // sand berms beyond each road over the given z ranges (left open at the stands and car park)
-  const bermTex = surfaceMap(data.landscape.berm);
+  const bermTex = surfaceMap(data, 'berm');
   bermTex.repeat.set(0.12, 0.12);
   const bermMat = new MeshStandardMaterial({ map: bermTex, roughness: 0.97 });
-  for (const [za, zb] of berms.left) out.push(berm(LEFT_ROAD.outer + 0.5, 1, za, zb, bermMat));
-  for (const [za, zb] of berms.right) out.push(berm(RIGHT_ROAD.outer - 0.5, -1, za, zb, bermMat));
+  const ridges = new Group();
+  for (const [za, zb] of berms.left) ridges.add(berm(LEFT_ROAD.outer + 0.5, 1, za, zb, bermMat));
+  for (const [za, zb] of berms.right) ridges.add(berm(RIGHT_ROAD.outer - 0.5, -1, za, zb, bermMat));
+  mergeStill(ridges);
+  out.push(ridges);
+  return out;
+}
 
-  // finish line
+export function finishLine(): Mesh {
   const line = new Mesh(new PlaneGeometry(W, 0.45).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 }));
   line.position.set(0, 0.035, 0);
   line.receiveShadow = true;
-  out.push(line);
-  return out;
+  return line;
 }
 
 /** Long low sand ridge along +Z starting at x0, extending in direction dir (±1). */
@@ -139,8 +136,8 @@ function berm(x0: number, dir: number, za: number, zb: number, mat: Material): M
   return m;
 }
 
-/** White crook posts carrying a single top rail, both sides of the course. */
-export function rails(): Object3D[] {
+/** White crook posts carrying a single top rail, both sides of the course. `posts` needs an update every frame. */
+export function rails(): { objects: Object3D[]; posts: InstanceField } {
   const mat = new MeshStandardMaterial({ color: '#f4f3ee', roughness: 0.32 });
   const pts: Vector3[] = [];
   for (let k = 0; k <= 4; k++) pts.push(new Vector3(0, (0.85 * k) / 4, 0));
@@ -148,23 +145,28 @@ export function rails(): Object3D[] {
     const t = (a / 10) * ((Math.PI * 5) / 6);
     pts.push(new Vector3(-0.26 + 0.26 * Math.cos(t), 0.85 + 0.26 * Math.sin(t), 0));
   }
-  const crook = new TubeGeometry(new CatmullRomCurve3(pts), 10, 0.035, 5, false);
+  const curve = new CatmullRomCurve3(pts);
+  // full detail beside the camera, a few triangles further off; past half a kilometre a post is thinner than a pixel
+  const post = (along: number, around: number) => ({
+    geometry: paint(new TubeGeometry(curve, along, 0.035, around, false), new Matrix4(), mat.color, [mat.roughness, 0, 0]), material: paintedMaterial(),
+  });
+  const near = post(10, 5);
+  const far = post(5, 3);
   const spacing = 4.5;
   const n = Math.floor(LEN / spacing);
-  const out: Object3D[] = [];
+  const objects: Object3D[] = [];
+  const items: FieldItem[] = [];
   for (const side of [1, -1]) {
     tq.setFromAxisAngle(tmp.set(0, 1, 0), side > 0 ? 0 : Math.PI);
     ts.set(1, 1, 1);
-    const items: TileItem[] = [];
     for (let i = 0; i < n; i++) items.push({ matrix: new Matrix4().compose(tmp.set(side * (W / 2 + 0.55), 0, Z0 + i * spacing), tq, ts) });
-    // 200 m runs of posts, so only the stretch in view is drawn
-    const posts = tiledInstances(crook, mat, items, 200, true);
     const rail = new Mesh(new CylinderGeometry(0.05, 0.05, LEN, 8, 1, true).rotateX(Math.PI / 2), mat);
     rail.position.set(side * (W / 2 + 0.29), 1.11, ZMID);
     rail.castShadow = true;
-    out.push(...posts, rail);
+    objects.push(rail);
   }
-  return out;
+  objects.push(...shadowOnly(items, [far.geometry]));
+  return { objects, posts: new InstanceField(items, [{ parts: [near], until: 45 }, { parts: [far], until: 500 }], 1.2) };
 }
 
 /** Pyramid merlons along a line (Gulf-style crenellation). */
@@ -233,6 +235,8 @@ export function startGate(): StartGate {
     group.add(pivot, post);
     arms.push(pivot);
   }
+  for (const a of arms) mergeStill(a);
+  mergeStill(group, (o) => arms.includes(o as Group));
   let t = 0;
   let opening = false;
   return {
@@ -286,14 +290,17 @@ export function hoardings(): Object3D[] {
   return out;
 }
 
-/** "Metres to go" boards every 100 m on the left, facing the oncoming field. */
+/** "Metres to go" boards every 100 m on the left, facing the oncoming field: one picture holds every number, so all the faces are one mesh. */
 export function distanceSigns(): Object3D[] {
   const out: Object3D[] = [];
+  const metres = Array.from({ length: 20 }, (_, i) => (i + 1) * 100);
+  const { texture, cell } = signTexture(metres);
+  const faces: BufferGeometry[] = [];
   const postGeo = new CylinderGeometry(0.05, 0.05, 2.7, 6);
   const boardGeo = new PlaneGeometry(1.6, 1.0);
   const backMat = new MeshStandardMaterial({ color: '#e9e5dc', roughness: 0.8 });
   const postMat = new MeshStandardMaterial({ color: '#cfcac0', roughness: 0.5 });
-  for (let m = 100; m <= 2000; m += 100) {
+  metres.forEach((m, i) => {
     const g = new Group();
     g.position.set(W / 2 + 1.7, 0, -m);
     for (const dx of [-0.65, 0.65]) {
@@ -302,14 +309,17 @@ export function distanceSigns(): Object3D[] {
       p.castShadow = true;
       g.add(p);
     }
-    const face = new Mesh(boardGeo, new MeshStandardMaterial({ map: signTexture(m), roughness: 0.6 }));
-    face.rotation.y = Math.PI;
-    face.position.set(0, 2.2, -0.03);
+    const face = boardGeo.clone().rotateY(Math.PI).translate(W / 2 + 1.7, 2.2, -m - 0.03);
+    const uv = face.attributes.uv;
+    const [u, v, w, h] = cell(i);
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, u + uv.getX(k) * w, v + uv.getY(k) * h);
+    faces.push(face);
     const backFace = new Mesh(boardGeo, backMat);
     backFace.position.set(0, 2.2, 0);
-    face.castShadow = true;
-    g.add(face, backFace);
+    backFace.castShadow = true;
+    g.add(backFace);
     out.push(g);
-  }
+  });
+  out.push(new Mesh(mergeGeometries(faces)!, new MeshStandardMaterial({ map: texture, roughness: 0.6 })));
   return out;
 }

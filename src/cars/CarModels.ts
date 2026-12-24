@@ -6,8 +6,8 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   LatheGeometry,
+  MathUtils,
   Matrix4,
-  MeshStandardMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector2,
@@ -18,8 +18,8 @@ import { mtx } from '../util/parts';
 
 /**
  * A full-size SUV and an extended-cab pickup. Bodies are lofted from rounded cross-sections, so panels are
- * smooth and catch the sky in their clear-coat; wheel arches are cut into the body; details (glass,
- * lights, chrome, plastics) carry per-vertex roughness / metalness / glow so one material draws them all.
+ * smooth and catch the sky; wheel arches are cut into the body. Panels, glass, lights, chrome and plastics
+ * carry their colour, roughness, metalness and glow per vertex, so one material draws them all (see util/painted).
  * Local space: +Z forward, +Y up, origin on the ground between the axles.
  */
 
@@ -27,10 +27,8 @@ export type VariantName = 'suv' | 'pickup';
 
 export interface CarVariant {
   name: VariantName;
-  /** Painted panels: takes the per-car colour. */
-  paint: BufferGeometry;
-  /** Everything else: colour + aRM (roughness, metalness, glow) per vertex. */
-  detail: BufferGeometry;
+  /** The whole car but its wheels: colour + aRM (roughness, metalness, glow) per vertex. */
+  body: BufferGeometry;
   wheelR: number;
   /** (x, z) of each wheel centre. */
   wheels: [number, number][];
@@ -458,8 +456,7 @@ export function buildVariant(name: VariantName): CarVariant {
 
   return {
     name,
-    paint: mergeAll(P),
-    detail: mergeAll(D),
+    body: mergeAll([lacquer(mergeAll(P)), ...D]),
     wheelR,
     wheels: [[track, axles[0]], [-track, axles[0]], [track, axles[1]], [-track, axles[1]]],
     rear: axles[1],
@@ -492,36 +489,21 @@ export function buildWheel(): BufferGeometry {
   return mergeAll(parts);
 }
 
-// ------------------------------------------------------------------ materials
+// ------------------------------------------------------------------ paint
 
-/** Glossy paint, per-car colour, with desert dust on the lower panels (standard material: clear-coat cost a second specular lobe per pixel). */
-export function paintMaterial(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.28, metalness: 0.15 });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying float vCarY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarY = position.y;');
-    sh.fragmentShader = 'varying float vCarY;\n' + sh.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float dirt = (1.0 - smoothstep(0.36, 0.82, vCarY)) * 0.25;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.46, 0.34), dirt);`,
-      )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, dirt);');
-  };
-  m.customProgramCacheKey = () => 'car-paint';
-  return m;
-}
+const WHITE = new Color('#fafaf8');
+const DIRT = new Color().setRGB(0.6, 0.46, 0.34);
 
-/** Vertex-coloured details: roughness, metalness and glow come from the aRM attribute. */
-export function detailMaterial(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
-  m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'attribute vec3 aRM;\nvarying vec3 vRM;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRM = aRM;');
-    sh.fragmentShader = 'varying vec3 vRM;\n' + sh.fragmentShader
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRM.x;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vRM.y;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vRM.z;');
-  };
-  m.customProgramCacheKey = () => 'car-detail';
-  return m;
+/** Glossy white paint with desert dust on the lower panels. */
+function lacquer(g: BufferGeometry): BufferGeometry {
+  const y = g.attributes.position;
+  const col = new Float32Array(y.count * 3);
+  const arm = new Float32Array(y.count * 3);
+  const c = new Color();
+  for (let i = 0; i < y.count; i++) {
+    const dirt = (1 - MathUtils.smoothstep(y.getY(i), 0.36, 0.82)) * 0.25;
+    c.lerpColors(WHITE, DIRT, dirt).toArray(col, i * 3);
+    arm.set([0.28 + 0.62 * dirt, 0.15, 0], i * 3);
+  }
+  return g.setAttribute('color', new BufferAttribute(col, 3)).setAttribute('aRM', new BufferAttribute(arm, 3));
 }

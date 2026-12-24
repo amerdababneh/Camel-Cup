@@ -1,12 +1,12 @@
 import { NO_INPUT, type PlayerInput } from '../input/PlayerInput';
 import type { PeerRoom } from '../net/PeerRoom.js';
+import { prepareLinks } from '../net/prepare';
 import {
   MAX_GUESTS, NET_PREFIX, PROTOCOL_VERSION, loadingRiders, packCamel, validateGuest,
   type HostMsg, type HostPhase, type RaceMsg, type RacePhase, type ResultRow, type SeatView,
 } from '../net/protocol';
 import { maxSpeedKmh, maxStamina, type CamelDef } from '../race/field';
 import type { Race, Runner } from '../race/Race';
-import { overall } from '../ui/MenuView';
 
 /** Timings for staying connected (same ideas as LaddersNSlides docs/04 §7, tuned for a race). */
 export const HOST_TIMES = {
@@ -14,11 +14,14 @@ export const HOST_TIMES = {
   silence: 9000,
   /** In the lobby, a dropped rider's camel stays theirs this long, then it is free again. */
   hold: 60000,
-  /** No input from a connected phone for this long mid-race: release forward motion until it sends again. */
+  /** Nothing ridden from a connected phone for this long mid-race: the computer rides its camel until it sends again. */
   staleInput: 1200,
   /** A save younger than this resumes the room by itself after the host page reloads. */
   resume: 10 * 60 * 1000,
 } as const;
+
+/** With this much still on its way to a phone (bytes, about five updates) it gets no more of the race until that is through. */
+const BACKLOG = 2000;
 
 const SAVE_KEY = 'camel-cup.host.v1';
 const TAB_KEY = 'camel-cup.hostTab';
@@ -56,14 +59,13 @@ export interface HostEvents {
   room(code: string, url: string): void;
   /** Riders, picks or names changed: redraw the lobby. */
   change(): void;
-  /** The captain pressed Start on their phone. */
-  start(): void;
   notice(kind: NoticeKind, name: string, post: number): void;
-  error(message: string): void;
+  /** `local`: the room is on this PC's own connection server, which needs no internet. */
+  error(message: string, local: boolean): void;
 }
 
 interface HostSave {
-  v: 1;
+  v: 2;
   code: string;
   savedAt: number;
   distance: number;
@@ -85,12 +87,16 @@ export class RaceHost {
   url = '';
   /** Start has been pressed, and the race waits for the phones it is still loading on. */
   waiting = false;
+  /** A host that plays too is off choosing its camel. */
+  private choosing = false;
   private room: PeerRoom | null = null;
   private readonly devices = new Map<string, Device>();
   private readonly seats = new Map<number, Seat>();
   /** token → the name that phone chose */
   private readonly names = new Map<string, string>();
   private field: CamelDef[] = [];
+  /** The last race's result, also for a phone that comes back while it is on show. */
+  private results: ResultRow[] = [];
   private distance = 1200;
   private timer = 0;
   private closed = false;
@@ -99,6 +105,8 @@ export class RaceHost {
     // reloading or closing this page: tell the phones the screen is coming back, so they wait for it
     // (sent before PeerRoom's own goodbye; a deliberate close sends `ended` instead)
     addEventListener('pagehide', () => !this.closed && this.room?.broadcast({ t: 'closing', ended: false } satisfies HostMsg));
+    // the room and the camels come back after a reload, a race on its way doesn't: ask first
+    addEventListener('beforeunload', (e) => !this.closed && this.phase === 'race' && e.preventDefault());
   }
 
   /** Open the room (on `preferredCode` after a reload, so the phones find it again). */
@@ -117,7 +125,9 @@ export class RaceHost {
     } catch {
       /* private mode */
     }
+    await prepareLinks();
     const net = await import('../net/peer');
+    const server = await net.connectionServer();
     if (this.closed) return;
     this.room = new net.PeerRoom(
       {
@@ -131,9 +141,9 @@ export class RaceHost {
         join: (id: string) => this.devices.set(id, { token: null, lastSeen: performance.now(), leaving: false, ready: false, silent: false }),
         message: (id: string, msg: unknown) => this.message(id, msg),
         leave: (id: string) => this.drop(id),
-        error: (e: { type?: string; message?: string }) => this.on.error(e.type ?? e.message ?? 'error'),
+        error: (e: { type?: string; message?: string }) => this.on.error(e.type ?? e.message ?? 'error', !!server),
       },
-      { prefix: NET_PREFIX, max: MAX_GUESTS + 2 },
+      { prefix: NET_PREFIX, max: MAX_GUESTS + 2, peerOptions: server },
     );
     this.room.host(resume?.code);
     this.timer = window.setInterval(() => this.housekeeping(), 1000);
@@ -174,8 +184,11 @@ export class RaceHost {
 
   setPhase(p: HostPhase) {
     this.phase = p;
-    this.waiting = false;
-    for (const s of this.seats.values()) s.input = NO_INPUT;
+    this.waiting = this.choosing = false;
+    for (const s of this.seats.values()) {
+      s.input = NO_INPUT;
+      s.lastIn = performance.now(); // time for its phone to get to the race
+    }
     this.lobby();
   }
 
@@ -190,8 +203,14 @@ export class RaceHost {
     return !loadingRiders(this.seatViews()).length;
   }
 
+  /** Somebody else is in the room, connected or expected back: they would have to join again if it closed. */
+  get hasGuests(): boolean {
+    return this.devices.size > 0 || [...this.seats.values()].some((s) => s.token !== OWN_TOKEN);
+  }
+
+  /** How many are riding, or could right now: a rider whose phone has dropped doesn't count. */
   get riderCount() {
-    return this.seats.size;
+    return [...this.seats.values()].filter((s) => s.peer).length;
   }
 
   /** The camel ridden on this screen; 0 while the host only shows the race. */
@@ -210,21 +229,26 @@ export class RaceHost {
     this.nameTo(OWN_TOKEN, name);
   }
 
-  /** Somebody is riding this camel right now: its phone is connected, or it is the host's own. */
+  /** The host is off choosing its camel, or back: a start on hold waits for it, as for a phone still loading. */
+  choose(on: boolean) {
+    this.choosing = on;
+    this.changed();
+  }
+
+  /** Somebody is riding this camel right now: the host, or a phone that is connected and, in a race, keeps sending. */
   isRidden(post: number): boolean {
-    return !!this.seats.get(post)?.peer;
+    const s = this.seats.get(post);
+    if (!s?.peer) return false;
+    return this.phase !== 'race' || s.peer === OWN_PEER || performance.now() - s.lastIn < HOST_TIMES.staleInput;
   }
 
   riderName(post: number): string | null {
     return this.seats.get(post)?.name ?? null;
   }
 
-  /** This frame's input for a ridden camel; a phone that has gone quiet releases forward motion. */
+  /** This frame's input for a camel ridden from a phone. */
   inputFor(post: number): PlayerInput {
-    const s = this.seats.get(post);
-    if (!s?.peer) return NO_INPUT;
-    if (performance.now() - s.lastIn > HOST_TIMES.staleInput) return NO_INPUT;
-    return s.input;
+    return this.seats.get(post)?.input ?? NO_INPUT;
   }
 
   /** The TV lobby's list: every camel with its rider, if any. */
@@ -240,10 +264,9 @@ export class RaceHost {
         accent: d.look.accent,
         speed: maxSpeedKmh(d),
         stamina: maxStamina(d),
-        stars: overall(d),
         rider: s?.name ?? null,
         online: !!s?.peer,
-        ready: !!s?.peer && (s.peer === OWN_PEER || !!this.devices.get(s.peer)?.ready),
+        ready: !!s?.peer && (s.peer === OWN_PEER ? !this.choosing : !!this.devices.get(s.peer)?.ready),
       };
     });
   }
@@ -254,12 +277,14 @@ export class RaceHost {
       t: 'race', at: Math.round(performance.now()), phase, phaseT: Math.round(phaseT * 100) / 100, time: Math.round(race.time * 100) / 100, rate,
       camels: race.runners.map(packCamel),
     };
-    for (const s of this.seats.values()) if (s.peer && s.peer !== OWN_PEER) this.room?.send(s.peer, msg satisfies HostMsg);
+    for (const { peer } of this.seats.values()) {
+      if (!this.room || !peer || peer === OWN_PEER) continue;
+      if (this.room.backlog(peer) < BACKLOG) this.room.send(peer, msg satisfies HostMsg); // old news only holds up the new
+    }
   }
 
   sendResults(order: Runner[]) {
-    if (!this.room) return;
-    const rows: ResultRow[] = order.map((r) => ({
+    this.results = order.map((r) => ({
       post: r.def.post,
       name: r.def.name,
       nameAr: r.def.nameAr,
@@ -269,10 +294,13 @@ export class RaceHost {
       place: r.place,
       time: Math.round(r.finishTime * 100) / 100,
     }));
-    for (const [id, d] of this.devices) {
-      const you = d.token ? (this.seatOf(d.token)?.post ?? 0) : 0;
-      this.room.send(id, { t: 'results', rows, you } satisfies HostMsg);
-    }
+    for (const id of this.devices.keys()) this.resultsTo(id);
+  }
+
+  private resultsTo(id: string) {
+    const token = this.devices.get(id)?.token;
+    if (!token) return;
+    this.room?.send(id, { t: 'results', distance: this.distance, rows: this.results, you: this.seatOf(token)?.post ?? 0 } satisfies HostMsg);
   }
 
   // ------------------------------------------------------------ messages
@@ -297,9 +325,6 @@ export class RaceHost {
       case 'pick':
         if (this.phase !== 'lobby') return this.lobbyTo(id);
         return this.pick(token, id, m.post);
-      case 'start':
-        if (this.phase === 'lobby' && this.captainToken() === token && this.seats.size > 0) this.on.start();
-        return;
       case 'ready':
         dev.ready = true;
         return this.changed();
@@ -332,6 +357,7 @@ export class RaceHost {
       s.lastIn = 0;
       if (wasAway) this.on.notice('back', s.name, s.post);
     }
+    if (this.phase === 'results') this.resultsTo(id);
     this.changed();
   }
 
@@ -417,14 +443,8 @@ export class RaceHost {
     return undefined;
   }
 
-  /** The first connected phone (in join order) can start the race from the sofa. */
-  private captainToken(): string | null {
-    for (const d of this.devices.values()) if (d.token && !d.silent) return d.token;
-    return null;
-  }
-
   private changed() {
-    if (!this.seats.size) this.waiting = false; // nobody left to start for
+    if (!this.riderCount) this.waiting = false; // nobody left to start for
     this.save();
     this.lobby();
     this.on.change();
@@ -435,7 +455,7 @@ export class RaceHost {
     this.room?.send(id, { t: 'field', camels: this.field } satisfies HostMsg);
   }
 
-  /** Send every phone the lobby as it sees it (its own camel, captain or not). */
+  /** Send every phone the lobby as it sees it (its own camel marked). */
   private lobby() {
     for (const id of this.devices.keys()) this.lobbyTo(id);
   }
@@ -449,7 +469,6 @@ export class RaceHost {
       distance: this.distance,
       seats: this.seatViews(),
       you: this.seatOf(d.token)?.post ?? 0,
-      captain: this.captainToken() === d.token,
       waiting: this.waiting,
     } satisfies HostMsg);
   }
@@ -458,7 +477,7 @@ export class RaceHost {
   private save() {
     if (!this.code || this.closed) return;
     const save: HostSave = {
-      v: 1,
+      v: 2,
       code: this.code,
       savedAt: Date.now(),
       distance: this.distance,
@@ -480,7 +499,7 @@ export class RaceHost {
 export function savedHost(): HostSave | null {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null') as HostSave | null;
-    if (!s || s.v !== 1 || typeof s.code !== 'string' || !Array.isArray(s.seats)) return null;
+    if (!s || s.v !== 2 || typeof s.code !== 'string' || !Array.isArray(s.seats)) return null;
     if (Date.now() - s.savedAt > HOST_TIMES.resume) return null;
     return sessionStorage.getItem(TAB_KEY) === '1' ? s : null;
   } catch {

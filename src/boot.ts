@@ -3,6 +3,7 @@ import { tr } from './i18n/locale';
 import { loadSettings } from './settings';
 import { Hud, type HomeHandlers } from './ui/Hud';
 import { isTouchDevice } from './util/device';
+import { nextFrame } from './util/nextFrame';
 
 /** Mount the interactive home before downloading Three.js or creating a WebGL context. */
 export function boot(ui: HTMLElement) {
@@ -31,7 +32,8 @@ export function boot(ui: HTMLElement) {
   // two seconds in, a fact about camels, unless the player has opened something by then
   setTimeout(() => hud.home.isIdle && !hud.settings.isOpen && hud.home.trivia.show(), 2000);
 
-  void import('./Game').then(({ Game }) => {
+  // the page is on screen before the game's code takes the processor for itself; the code is on its way already (see vite.config.ts)
+  void nextFrame().then(() => import('./Game')).then(({ Game }) => {
     const game = new Game(document.getElementById('app')!, hud, settings, audio);
     if (import.meta.env.DEV) (window as unknown as { game: typeof game }).game = game;
     actions = game.homeActions;

@@ -15,10 +15,12 @@ import {
   Vector3,
   WebGLRenderer,
   type Mesh as MeshT,
+  type Texture,
 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { COURSE } from '../config';
 import { QUALITY, type Quality, type QualityPreset } from '../settings';
+import { BAKE_LAYER } from '../util/InstanceField';
 
 export interface Environment {
   sky: Sky;
@@ -30,7 +32,7 @@ export interface Environment {
   markStatic(objects: Object3D[]): void;
   /** Render the static shadow map (once, after the world is built; again after a Graphics change). */
   bake(): void;
-  /** Live Graphics change: live shadow map, sky light and haze. */
+  /** Live Graphics change: live shadow map and sky light. */
   setQuality(q: QualityPreset): void;
 }
 
@@ -83,6 +85,31 @@ function installBakedShadowChunk() {
   ShaderChunk.lights_fragment_begin = chunk.slice(0, start) + dir + chunk.slice(end);
 }
 
+/**
+ * Image-based light from a cloudless copy of the sky over warm sand. The sun disc and its bright
+ * halo are left out: the sun is the shadow-casting light, and leaving it in the environment too
+ * lights the shadowed side as well and washes the shadows out.
+ */
+function skyLight(renderer: WebGLRenderer, sky: Sky): Texture {
+  const scene = new Scene();
+  sky.material.uniforms.showSunDisc.value = 0;
+  sky.material.uniforms.mieCoefficient.value = 0.0015;
+  scene.add(sky);
+  // the lower half is sunlit sand, as bright as the sand really is: its warm bounce lights the shaded
+  // sides and bellies of camels, people and cars, which otherwise take only the sky's cool light and
+  // look cut out and pasted onto the ground
+  const ground = new Mesh(
+    new SphereGeometry(40, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    new MeshBasicMaterial({ color: new Color('#d2a07a').multiplyScalar(2.3), side: BackSide }),
+  );
+  ground.position.y = -1;
+  scene.add(ground);
+  const pmrem = new PMREMGenerator(renderer);
+  const { texture } = pmrem.fromScene(scene, 0.02);
+  pmrem.dispose();
+  return texture;
+}
+
 export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality: Quality): Environment {
   const sunDir = new Vector3().setFromSphericalCoords(1, MathUtils.degToRad(90 - SUN_ELEVATION), MathUtils.degToRad(SUN_AZIMUTH));
   const makeSky = (clouds: number) => {
@@ -100,33 +127,11 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
   };
   const sky = makeSky(0.08);
   scene.add(sky);
-
-  // image-based light from a cloudless copy of the sky over warm sand. The sun disc and its bright
-  // halo are left out: the sun is the shadow-casting light, and leaving it in the environment too
-  // lights the shadowed side as well and washes the shadows out.
-  const envScene = new Scene();
-  const envSky = makeSky(0);
-  envSky.material.uniforms.showSunDisc.value = 0;
-  envSky.material.uniforms.mieCoefficient.value = 0.0015;
-  envScene.add(envSky);
-  // the lower half is sunlit sand, as bright as the sand really is: its warm bounce lights the shaded
-  // sides and bellies of camels, people and cars, which otherwise take only the sky's cool light and
-  // look cut out and pasted onto the ground
-  const envGround = new Mesh(
-    new SphereGeometry(40, 32, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-    new MeshBasicMaterial({ color: new Color('#d2a07a').multiplyScalar(2.3), side: BackSide }),
-  );
-  envGround.position.y = -1;
-  envScene.add(envGround);
-  const pmrem = new PMREMGenerator(renderer);
-  const envMap = pmrem.fromScene(envScene, 0.02).texture;
-  scene.environment = envMap;
+  let envMap: Texture | null = null; // made when a quality first asks for it: Low never does
   scene.environmentIntensity = 0.2;
-  pmrem.dispose();
 
-  // haze: warm and dusty toward the horizon, never milky (High: starts a little nearer)
-  const fog = new Fog(new Color('#d6b48e'), 450, 5600);
-  scene.fog = fog;
+  // haze: desert dust, the red of the mountains it lies in front of. A paler one turns the far view white
+  scene.fog = new Fog(new Color('#b5714a'), 500, 6000);
 
   // fill kept low against the sun so shadows stay dense, as under a clear desert sky
   const hemi = new HemisphereLight('#d7e3ee', '#b87a52', 0.24);
@@ -147,6 +152,7 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
   baked.castShadow = true;
   baked.shadow.autoUpdate = false;
   baked.shadow.camera.layers.set(STATIC_LAYER);
+  baked.shadow.camera.layers.enable(BAKE_LAYER);
   baked.shadow.normalBias = 0.12;
   baked.shadow.bias = -0.00004;
   const zMid = (COURSE.zMin + COURSE.zMax) / 2;
@@ -195,7 +201,7 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
     markStatic(objects) {
       for (const root of objects) {
         root.traverse((o) => {
-          if ((o as MeshT).isMesh && o.castShadow) o.layers.set(STATIC_LAYER);
+          if ((o as MeshT).isMesh && o.castShadow && !o.layers.isEnabled(BAKE_LAYER)) o.layers.set(STATIC_LAYER);
         });
       }
     },
@@ -221,18 +227,8 @@ export function buildEnvironment(scene: Scene, renderer: WebGLRenderer, quality:
       setMapSize(baked, Math.min(maxTex, along / 8), along);
       baked.shadow.needsUpdate = true;
       // Low: no image-based sky light (cheaper shading), a brighter flat fill instead
-      scene.environment = q.skyLight ? envMap : null;
+      scene.environment = q.skyLight ? (envMap ??= skyLight(renderer, makeSky(0))) : null;
       hemi.intensity = q.skyLight ? 0.24 : 0.62;
-      // High: summer haze, a little nearer and warmer
-      if (q.effects) {
-        fog.color.set('#d9b994');
-        fog.near = 380;
-        fog.far = 5000;
-      } else {
-        fog.color.set('#d6b48e');
-        fog.near = 450;
-        fog.far = 5600;
-      }
     },
     update(time, focus, radius) {
       sun.target.position.copy(focus);

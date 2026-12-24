@@ -6,9 +6,12 @@ import { RideControls } from '../input/RideControls';
 import { loadingRiders, sanitizeName, type LobbyMsg, type RaceMsg, type ResultRow, type SeatView } from '../net/protocol';
 import type { CamelDef } from '../race/field';
 import { loadSettings, saveSettings, type Settings } from '../settings';
+import { controlsChoice, drawControls } from '../ui/controlsChoice';
 import { $, icon, show } from '../ui/dom';
 import { Hud } from '../ui/Hud';
 import { PENCIL } from '../ui/mpArt';
+import { bindNameField, nameInput } from '../ui/nameField';
+import { canFullscreen } from '../util/fullscreen';
 import { NAME_KEY, load, store } from '../util/storage';
 import { allowSleep, keepAwake } from '../util/wakeLock';
 import { FlatRace } from './FlatRace';
@@ -25,9 +28,6 @@ const MAX_CRASHES = 2;
 const JOIN_FIRST = 6000;
 
 type Screen = 'join' | 'pick' | 'race' | 'results';
-
-const stars = (v: number) =>
-  Array.from({ length: 5 }, (_, k) => `<i class="star ${v >= k + 1 ? 'on' : v >= k + 0.5 ? 'half' : ''}"></i>`).join('');
 
 const badgeOf = (s: { post: number; cloth: string; accent: string }) =>
   `<span class="cloth" style="--c:${s.cloth};--a:${s.accent}">${s.post}</span>`;
@@ -78,10 +78,11 @@ export class Pad implements GuestPage {
 
   <section class="pad-screen hidden" id="pad-pick">
     <h2 class="mp-title">Choose your camel</h2>
+    <label class="pad-input pad-rename">${nameInput('pad-rename')}</label>
+    ${controlsChoice('pad-controls')}
     <div class="pad-camels" id="pad-camels"></div>
     <div class="pad-foot">
       <p class="pad-wait" id="pad-wait"></p>
-      <button class="btn primary pad-big hidden" id="pad-start">${icon('i-flag')}<span>Start the race</span></button>
     </div>
   </section>
 
@@ -130,16 +131,17 @@ export class Pad implements GuestPage {
       field: (camels) => this.onField(camels),
       lobby: (m) => this.onLobby(m),
       race: (m) => this.onRace(m),
-      results: (rows, you) => this.onResults(rows, you),
+      results: (rows, you, distance) => this.onResults(rows, you, distance),
     });
 
     const code = (new URLSearchParams(location.search).get('join') ?? '').replace(/\D/g, '').slice(0, 4);
     $<HTMLInputElement>('pad-code').value = code;
     $<HTMLInputElement>('pad-name').value = load(NAME_KEY);
     $('pad-go').onclick = () => this.join();
-    $('pad-back').onclick = () => location.assign(location.pathname); // back to the game's home
-    $('pad-name').onkeydown = (e) => e.key === 'Enter' && this.join();
-    $('pad-start').onclick = () => this.session.send({ t: 'start' });
+    $('pad-back').onclick = () => this.home();
+    for (const id of ['pad-name', 'pad-code']) $(id).onkeydown = (e) => {
+      if (e.key === 'Enter') this.join(); // in braces: returning false would stop every other key from typing
+    };
     $('pad-settings').onclick = () => this.openSettings();
     $('pad-lang').onclick = () => this.change('lang', lang() === 'ar' ? 'en' : 'ar');
     this.applyLang();
@@ -165,6 +167,7 @@ export class Pad implements GuestPage {
       this.game = null;
     }
     this.loaded = 1;
+    this.audio.load(); // the sounds come after the picture
     this.drawLoading();
     this.session.markReady();
   }
@@ -199,10 +202,14 @@ export class Pad implements GuestPage {
     if (code.length !== 4) return this.error(tr('Type the 4-digit room code from the race screen.'));
     if (!name) return this.error(tr('Type your name.'));
     store(NAME_KEY, name);
+    bindNameField($<HTMLInputElement>('pad-rename'), (to) => {
+      $<HTMLInputElement>('pad-name').value = to; // for joining again
+      this.session.rename(to);
+    });
     this.error('');
     this.audio.start(); // needs this tap
     keepAwake();
-    void document.documentElement.requestFullscreen?.().catch(() => {});
+    if (canFullscreen()) void document.documentElement.requestFullscreen?.().catch(() => {});
     $('pad-room').textContent = tr('Room {0}', code);
     void this.session.join(code, name);
   }
@@ -262,9 +269,13 @@ export class Pad implements GuestPage {
     const m = this.lobby;
     if (!m) return;
     const list = $('pad-camels');
-    list.innerHTML = '';
     const open = m.phase === 'lobby';
-    for (const s of m.seats) list.appendChild(this.camelCard(s, s.post === m.you, open));
+    m.seats.forEach((s, i) => {
+      const card = this.camelCard(s, s.post === m.you, open);
+      const old = list.children[i];
+      if (!old) list.append(card);
+      else if (old.outerHTML !== card.outerHTML) old.replaceWith(card); // the others stay, so a tap on one isn't lost
+    });
     const riders = m.seats.filter((s) => s.rider).length;
     $('pad-wait').textContent = !open
       ? tr('A race is on. Pick a camel for the next one.')
@@ -273,12 +284,8 @@ export class Pad implements GuestPage {
         : m.waiting
           ? this.loaded < 1
             ? tr('The race starts as soon as your phone has loaded.')
-            : tr('Waiting for {0} to load. The race will start by itself.', loadingRiders(m.seats).join(lang() === 'ar' ? '، ' : ', '))
-          : m.captain
-            ? tr('{0} riding. Start when everyone is ready.', riders)
-            : tr('Waiting for the race to start…');
-    show('pad-start', open && m.captain && !!m.you);
-    $('pad-start').querySelector('span')!.textContent = tr(m.waiting ? 'Start anyway' : 'Start the race');
+            : tr('Waiting for {0}. The race will start by itself.', loadingRiders(m.seats).join(lang() === 'ar' ? '، ' : ', '))
+          : tr('Waiting for the host to start the race…');
   }
 
   private camelCard(s: SeatView, mine: boolean, open: boolean): HTMLElement {
@@ -288,7 +295,6 @@ export class Pad implements GuestPage {
     b.disabled = !open || taken;
     b.innerHTML =
       `${badgeOf(s)}<span class="pc-name">${nameOf(s)}</span>` +
-      `<span class="pc-stars">${stars(s.stars)}</span>` +
       `<span class="pc-stats">${s.speed} ${tr('km/h')} · ${tr('Stamina')} ${s.stamina}</span>` +
       `<span class="pc-who${s.rider && !s.online ? ' away' : ''}"></span>`;
     const who = mine ? tr('You') : (s.rider ?? tr('Free'));
@@ -307,7 +313,7 @@ export class Pad implements GuestPage {
     return b;
   }
 
-  private onResults(rows: ResultRow[], you: number) {
+  private onResults(rows: ResultRow[], you: number, distance: number) {
     const order = rows.flatMap((r) => {
       const def = this.field.find((d) => d.post === r.post);
       return def ? [{ def, place: r.place, finishTime: r.time, rider: r.rider }] : [];
@@ -316,7 +322,7 @@ export class Pad implements GuestPage {
     if (!me) return; // rode no camel in this one: stays with the camels for the next
     this.results = { rows, you };
     this.go('results');
-    this.hud.results.show(order, me, this.lobby?.distance ?? 0, null, (r) => order.find((o) => o.def === r.def)?.rider ?? null);
+    this.hud.results.show(order, me, distance, { home: () => this.leave() }, (r) => order.find((o) => o.def === r.def)?.rider ?? null);
   }
 
   // ------------------------------------------------------------ riding
@@ -407,13 +413,27 @@ export class Pad implements GuestPage {
     this.drawStatus();
   }
 
+  /** The game's own home, where a race alone or another room can start. */
+  private home() {
+    location.assign(location.pathname);
+  }
+
+  /** Home from inside a room: gives the camel back, so it is asked first. */
+  private leave() {
+    this.hud.ask.show(tr('Leave the room?'), tr('You can join again with room ID {0}.', $<HTMLInputElement>('pad-code').value), tr('Leave room'), () => this.session.leave(() => this.home()));
+  }
+
   // ------------------------------------------------------------ settings
 
   /** The gear, on the first pages and in the race (Esc or P closes it again). */
   openSettings() {
     const { settings } = this.hud;
     if (settings.isOpen) return settings.hide();
-    settings.show(this.settings, { change: (key, value) => this.change(key, value), close: () => settings.hide() }, 'guest');
+    settings.show(this.settings, {
+      change: (key, value) => this.change(key, value),
+      close: () => settings.hide(),
+      home: this.screen === 'join' ? undefined : () => this.leave(),
+    }, 'guest');
   }
 
   private change<K extends keyof Settings>(key: K, value: Settings[K]) {
@@ -427,7 +447,13 @@ export class Pad implements GuestPage {
       saveSettings(S);
     }
     if (key === 'lang') this.applyLang();
+    this.drawControls();
     this.drawHelp();
+  }
+
+  /** How to ride, picked with the name and the camel. */
+  private drawControls() {
+    if (this.controls.touchUI) drawControls('pad-controls', this.settings.controls, (c) => this.change('controls', c));
   }
 
   private applyLang() {
@@ -435,7 +461,8 @@ export class Pad implements GuestPage {
     setLanguage(settings.lang, $('ui'));
     hud.setLanguage(settings.lang);
     $('pad-lang-t').textContent = lang() === 'ar' ? 'English' : 'العربية';
-    $<HTMLInputElement>('pad-name').placeholder = tr('Enter your name');
+    for (const id of ['pad-name', 'pad-rename']) $<HTMLInputElement>(id).placeholder = tr('Enter your name');
+    this.drawControls();
     this.drawPick();
     this.drawLoading();
     this.drawStatus();

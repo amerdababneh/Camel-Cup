@@ -4,11 +4,13 @@ import { $, show } from './dom';
 export interface PauseHandlers {
   resume(): void;
   restart(): void;
+  /** Back to the camels: the selection or, in a room, its lobby. */
   menu(): void;
   settings(): void;
+  home(): void;
 }
 
-/** Pause sheet in a race: resume, restart, change camel, settings. */
+/** Pause sheet in a race: resume, restart, change camel (in a room: back to its lobby), settings, home. */
 export class PauseView {
   static readonly template = /* html */ `
 <div id="pause" class="overlay hidden">
@@ -22,7 +24,7 @@ export class PauseView {
     return !$('pause').classList.contains('hidden');
   }
 
-  show(on: PauseHandlers) {
+  show(on: PauseHandlers, room: boolean) {
     const btns = $('pause-buttons');
     btns.innerHTML = '';
     const add = (label: string, fn: () => void, primary = false) => {
@@ -34,8 +36,9 @@ export class PauseView {
     };
     add('Resume', on.resume, true);
     add('Restart race', on.restart);
-    add('Change camel', on.menu);
+    add(room ? 'Back to lobby' : 'Change camel', on.menu);
     add('Settings', on.settings);
+    add('Home', on.home);
     show('pause', true);
   }
 

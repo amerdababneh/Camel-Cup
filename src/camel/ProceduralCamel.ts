@@ -58,7 +58,7 @@ function makeShared() {
  */
 export class ProceduralCamel implements CamelView {
   readonly nose = 2.2;
-  readonly markerHeight = 3.15;
+  readonly tagHeight = 3.15;
   /** No tracked hooves: the contact shadow is the soft oval under the body only. */
   readonly feet: Vector3[] = [];
   readonly root = new Group();

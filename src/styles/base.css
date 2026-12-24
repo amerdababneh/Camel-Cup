@@ -39,8 +39,12 @@ html[lang='ar'] { --font: 'Tajawal', 'Fredoka Variable', system-ui, sans-serif; 
 
 * { box-sizing: border-box; }
 
-/* Suppress double-tap zoom while keeping rapid taps and menu scrolling. */
-html, body, canvas, button, input { touch-action: manipulation; }
+/* The browser takes no finger for itself, so nothing zooms the page, quick taps and two fingers at once included.
+   Only the lists scroll; double taps don't zoom there either (two fingers: see noZoom.ts). */
+html { touch-action: none; }
+.sheet, .set-grid, .res-scroll, .mp-panel, .pad-camels { touch-action: manipulation; }
+/* the page's text can't be selected; without this, iPhones don't let people type either */
+input { user-select: text; -webkit-user-select: text; }
 
 html, body {
   margin: 0;
@@ -54,6 +58,7 @@ html, body {
   text-size-adjust: 100%;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none; /* holding a finger on a picture doesn't lift it off the page */
 }
 
 #app, #app canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -109,7 +114,8 @@ kbd {
   cursor: pointer;
   transition: transform 0.1s, filter 0.15s;
 }
-.btn::before { content: ''; position: absolute; inset: 2px 2px 45% 2px; border-radius: 14px 14px 40% 40%; background: var(--gloss); pointer-events: none; }
+/* the gloss has the button's own shape, whatever its size, so it never shows past the rounded ends */
+.btn::before { content: ''; position: absolute; inset: 2px; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 34%); pointer-events: none; }
 .btn:hover { filter: brightness(1.08); }
 .btn:active { transform: translateY(2px); }
 .btn.primary {

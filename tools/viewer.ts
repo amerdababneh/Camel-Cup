@@ -5,6 +5,7 @@
  */
 import { AmbientLight, Box3, Color, DirectionalLight, GridHelper, Group, HemisphereLight, Mesh, PerspectiveCamera, PlaneGeometry, MeshStandardMaterial, Scene, SRGBColorSpace, Vector3, WebGLRenderer, ACESFilmicToneMapping, PCFSoftShadowMap } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { MODELS } from '../src/assets/manifest';
@@ -41,7 +42,7 @@ const floor = new Mesh(new PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new Mesh
 floor.receiveShadow = true;
 scene.add(floor, new GridHelper(20, 20, '#5a3a20', '#8a5a3a'));
 const info = document.getElementById('info')!;
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const gui = new GUI();
 const w = window as unknown as Record<string, unknown>;
 w.scene = scene;

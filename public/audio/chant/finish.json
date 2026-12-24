@@ -1,0 +1,27 @@
+[
+ {
+  "id": "finish_1",
+  "start": 0.182,
+  "end": 3.065
+ },
+ {
+  "id": "finish_2",
+  "start": 3.225,
+  "end": 5.545
+ },
+ {
+  "id": "finish_3",
+  "start": 5.625,
+  "end": 7.865
+ },
+ {
+  "id": "finish_4",
+  "start": 8.265,
+  "end": 10.905
+ },
+ {
+  "id": "finish_5",
+  "start": 11.616,
+  "end": 14.109
+ }
+]

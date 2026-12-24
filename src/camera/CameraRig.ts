@@ -31,8 +31,10 @@ export const SHADOW_RADIUS: Record<CamMode, number> = {
 export interface CamContext {
   focus?: Runner; // undefined while the field is being built
   runners: Runner[];
-  /** Multiplayer broadcast: the camels this shot is about, the main one first. */
+  /** Group shots (a multiplayer broadcast, a rider home): the camels this shot is about, the main one first. */
   subjects: Runner[];
+  /** The one of them that must not slip out of the picture. */
+  keep?: Runner;
   leader?: Runner;
   playerCar?: Car;
   startZ: number;
@@ -75,7 +77,7 @@ export class CameraRig {
   private spot = 0;
 
   constructor(aspect: number) {
-    this.camera = new PerspectiveCamera(45, aspect, 0.1, 20000);
+    this.camera = new PerspectiveCamera(45, aspect, 0.3, 20000); // the nearer it starts, the less it can tell far surfaces apart
   }
 
   /** The ride camera starts wide and high, then glides in over ~3 s (used at the off). */
@@ -194,7 +196,7 @@ export class CameraRig {
       case 'front':
       case 'crane': {
         const view = VIEWS[mode];
-        groupShot(view, this.shotT, ctx.subjects, ctx.startZ, this.camera.aspect, a, this.dPos, this.dLook);
+        groupShot(view, this.shotT, ctx.subjects, ctx.startZ, this.camera.aspect, a, this.dPos, this.dLook, ctx.keep);
         fov = view.fov; kPos = 3; kLook = 3;
         break;
       }
@@ -290,12 +292,13 @@ export class CameraRig {
   }
 
   /** Where a point `height` above `ground` is on screen, 0..1 from the top left; `off` when it is out of the picture. */
-  toScreen(ground: Vector3, height: number): { x: number; y: number; off: boolean } {
+  toScreen(ground: Vector3, height: number): { x: number; y: number; metre: number; off: boolean } {
     const cam = this.camera;
     cam.updateMatrixWorld();
     const p = this.from.copy(ground).setY(ground.y + height).applyMatrix4(cam.matrixWorldInverse);
-    if (p.z > -1) return { x: p.x < 0 ? 0 : 1, y: 1, off: true }; // behind the camera
+    if (p.z > -1) return { x: p.x < 0 ? 0 : 1, y: 1, metre: 0, off: true }; // behind the camera
+    const metre = cam.projectionMatrix.elements[5] / (-2 * p.z); // how tall a metre is there, as a share of the screen's height
     p.applyMatrix4(cam.projectionMatrix);
-    return { x: (p.x + 1) / 2, y: (1 - p.y) / 2, off: Math.abs(p.x) > 1 || Math.abs(p.y) > 1 };
+    return { x: (p.x + 1) / 2, y: (1 - p.y) / 2, metre, off: Math.abs(p.x) > 1 || Math.abs(p.y) > 1 };
   }
 }

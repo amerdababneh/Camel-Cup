@@ -1,3 +1,6 @@
+import { isTablet, isTouchDevice, isWeakPhone } from './util/device';
+import { load, store } from './util/storage';
+
 /** Player settings, kept in localStorage between visits (same options as Shabra-Qamar). */
 export type Quality = 'low' | 'medium' | 'high';
 export type Lang = 'en' | 'ar';
@@ -15,6 +18,8 @@ export interface Settings {
   lang: Lang;
   muted: boolean;
   quality: Quality;
+  /** The player chose the graphics level: the game leaves it alone. */
+  qualityPicked: boolean;
   /** Show the key letters on the buttons (S on PACE, W on SPRINT, Esc and so on). */
   hints: boolean;
   /** Camera shake on the chase camera. */
@@ -36,13 +41,16 @@ export const RACE_CAMS: readonly RaceCam[] = ['chase', 'side', 'tv'];
 
 const KEY = 'hajin-cup.settings.v3';
 const OLD_KEY = 'hajin-cup.settings.v2';
+/** The graphics level the game chose for this device. */
+const LEVEL_KEY = 'hajin-cup.graphics';
 
 const DEFAULTS: Settings = {
   ...AUDIO_ON,
   commentary: true,
   lang: 'en',
   muted: false,
-  quality: 'high', // High on every device; adaptive resolution keeps phones smooth
+  quality: 'high', // until `startQuality` has looked at the device
+  qualityPicked: false,
   hints: true,
   shake: true,
   camera: 'chase',
@@ -59,6 +67,8 @@ export function loadSettings(): Settings {
       if (raw?.quality) raw.quality = OLD_QUALITY[raw.quality as string];
     }
     if (raw) s = { ...DEFAULTS, ...raw };
+    // saved before the game chose levels itself: anything but High was the player's choice
+    if (raw?.quality && raw.qualityPicked === undefined) s.qualityPicked = raw.quality !== 'high';
     if (!RACE_CAMS.includes(s.camera)) s.camera = 'chase'; // a camera that has since been removed
   } catch {
     /* private mode or corrupt value: use defaults */
@@ -67,14 +77,38 @@ export function loadSettings(): Settings {
   if (!LANGS.includes(s.lang)) s.lang = DEFAULTS.lang;
   if (!RACE_CAMS.includes(s.camera)) s.camera = DEFAULTS.camera;
   if (s.controls !== 'fingers' && s.controls !== 'easy') s.controls = DEFAULTS.controls;
-  // ?lang=ar / ?quality=low in the address override the saved value (for sharing a link or a quick test)
+  // ?lang=en (or ?lang-en) / ?quality=low in the address override the saved value (for sharing a link or a quick test)
   const q = new URLSearchParams(location.search);
-  const lang = q.get('lang') as Lang | null;
-  if (lang && LANGS.includes(lang)) s.lang = lang;
+  const lang = LANGS.find((l) => q.get('lang') === l || q.has(`lang-${l}`));
+  if (lang && lang !== s.lang) saveSettings(Object.assign(s, { lang })); // it stays: the rider's page has another address
   const quality = q.get('quality');
-  if (quality && (QUALITIES as readonly string[]).includes(quality)) s.quality = quality as Quality;
-  else if (quality && OLD_QUALITY[quality]) s.quality = OLD_QUALITY[quality];
+  const asked = (QUALITIES as readonly string[]).includes(quality ?? '') ? (quality as Quality) : OLD_QUALITY[quality ?? ''];
+  if (asked) [s.quality, s.qualityPicked] = [asked, true];
   return s;
+}
+
+/**
+ * The graphics level to start on when the player hasn't picked one: what this device turned out to manage last time, else
+ * Low on a weak phone and High on everything else. A tablet starts on High every time.
+ */
+export function startQuality(s: Settings) {
+  if (s.qualityPicked) return;
+  const known = load(LEVEL_KEY) as Quality;
+  if (isTablet()) s.quality = 'high';
+  else if (QUALITIES.includes(known)) s.quality = known;
+  else keepLevel(s, isWeakPhone() ? 'low' : 'high');
+}
+
+/** One level down, on a device too slow for the one it is on: phones go straight to Low. False when there is nothing left to lower. */
+export function lowerQuality(s: Settings): boolean {
+  if (s.qualityPicked || s.quality === 'low') return false;
+  keepLevel(s, s.quality === 'high' && (isTablet() || !isTouchDevice()) ? 'medium' : 'low');
+  return true;
+}
+
+function keepLevel(s: Settings, level: Quality) {
+  s.quality = level;
+  store(LEVEL_KEY, level);
 }
 
 export function saveSettings(s: Settings) {
@@ -90,10 +124,14 @@ export function saveSettings(s: Settings) {
  * on every preset (`bakedMap` texels along the course); the live shadow map (`shadowMap`, 0 = none: soft
  * blob shadows instead) only carries the camels, jockeys and cars. Live on a Graphics change: resolution,
  * shadows, normal maps, sky light and the High effects. Crowd, scenery and anti-aliasing follow on the next load.
+ * `minPixelRatio`: how far the adaptive resolution may go down on a screen with that many pixels.
+ * `view`: metres at which the smallest things (shrubs) stop being drawn; simpler models take over well before.
  */
 export const QUALITY = {
   low: {
-    pixelRatio: 1,
+    pixelRatio: 1.25,
+    minPixelRatio: 0.85,
+    view: 260,
     crowdDensity: 0.18,
     scenery: 0.45,
     msaa: 0,
@@ -108,7 +146,9 @@ export const QUALITY = {
   },
   medium: {
     pixelRatio: 1.5,
-    crowdDensity: 0.28,
+    minPixelRatio: 1.125,
+    view: 420,
+    crowdDensity: 0.56,
     scenery: 0.7,
     msaa: 4,
     shadowMap: 1024,
@@ -122,7 +162,9 @@ export const QUALITY = {
   },
   high: {
     pixelRatio: 2,
-    crowdDensity: 0.4,
+    minPixelRatio: 1.5,
+    view: 700,
+    crowdDensity: 0.8,
     scenery: 1,
     msaa: 4,
     shadowMap: 2048,

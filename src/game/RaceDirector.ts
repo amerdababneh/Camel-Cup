@@ -1,8 +1,14 @@
 import type { CameraRig } from '../camera/CameraRig';
+import { SPAN } from '../camera/groupShot';
 import type { Race, Runner } from '../race/Race';
 import { RACE_CAMS, type RaceCam } from '../settings';
 import { smoothstep } from '../util/parts';
 import type { Broadcast } from './Broadcast';
+
+/** A rider who comes in after the finish camera has gone sees the end of the run from behind for this long (seconds). */
+const HOME = 0.8;
+/** A winner too far ahead for the rider's own picture gets one this long after the rider is home (seconds). */
+const WINNER = 2.4;
 
 /**
  * The TV director: which camera is live, when to cut to the finish camera and slow motion,
@@ -20,6 +26,11 @@ export class RaceDirector {
   /** Slow motion at the finish: not in a room, where every phone would slow down with the host's screen. */
   slowMotion = true;
   private finishCam = false;
+  /** The player is home: the camera looks back at the camels, each with its name and place. */
+  private homeCam = false;
+  private winnerCam = false;
+  /** The camels in that picture, the one it is about first: the player, then a winner farther on. */
+  around: Runner[] = [];
 
   /** `camera` is the player's race camera (Settings, or C / 1–3). */
   constructor(
@@ -29,7 +40,7 @@ export class RaceDirector {
 
   reset() {
     this.timeScale = 1;
-    this.finishCam = false;
+    this.finishCam = this.homeCam = this.winnerCam = false;
     this.excite = 0.15;
     this.honkEx = 0;
   }
@@ -48,7 +59,7 @@ export class RaceDirector {
   /** Back to normal speed and the results camera. */
   results() {
     this.timeScale = 1;
-    this.finishCam = false;
+    this.finishCam = this.homeCam = this.winnerCam = false;
     this.rig.setMode('results');
   }
 
@@ -65,9 +76,22 @@ export class RaceDirector {
     // TV-style finish camera + slow motion, but only when the player is in the fight
     const contender = p.finished || leader.dist - p.dist < 18;
     const wantFinish = contender && rem < 45 && leader.dist < race.distance + 9 && race.time > 1;
+    const home = p.finished && !wantFinish && (this.finishCam || race.time - p.finishTime > HOME);
     if (wantFinish !== this.finishCam) {
       this.finishCam = wantFinish;
       this.rig.setMode(wantFinish ? 'finish' : this.camera);
+    }
+    if (home && !this.homeCam) {
+      this.homeCam = true;
+      this.rig.setMode('front');
+    }
+    if (this.homeCam) {
+      if (!this.winnerCam && race.time - p.finishTime > WINNER && leader.dist - p.dist > SPAN) {
+        this.winnerCam = true;
+        this.rig.cutTo('front');
+      }
+      const main = this.winnerCam ? leader : p;
+      this.around = [main, ...st.filter((r) => r !== main && r !== p && r.dist < main.dist + SPAN)];
     }
     // leave the start camera once the field is away
     if (!this.finishCam && this.rig.mode === 'gate' && p.dist > 12) this.rig.setMode(this.camera);

@@ -1,21 +1,22 @@
 import {
   BufferAttribute,
-  BufferGeometry,
   Color,
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
   Object3D,
   Quaternion,
   Vector3,
 } from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURSE } from '../config';
+import { heightField } from '../util/heightField';
 import { fbm3, noise2, ridged3 } from '../util/noise';
-import { registerNormalMap } from './surfaceFx';
-import { surfaceMap } from './textures';
-import type { Surfaces } from './surfaces';
+import { finish, paintedMaterial } from '../util/painted';
+import { surfaceMaterial, white } from './surfaceFx';
+import { reliefMap, surfaceMap } from './textures';
+import type { Land, Surfaces } from './surfaces';
 
 const tmp = new Vector3();
 const tq = new Quaternion();
@@ -53,84 +54,87 @@ export function duneHeight(x: number, z: number): number {
   return h * m;
 }
 
-/**
- * Ground out to the horizon. The grid is denser near the course (cubic spacing), so nearby dunes
- * get detail without spending vertices on the far distance.
- */
-export function groundModel() {
-  const N = 220;
-  const map = (u: number) => Math.sign(u) * (420 * Math.abs(u) + 5600 * Math.abs(u) ** 3);
-  const pos = new Float32Array((N + 1) * (N + 1) * 3);
-  const col = new Float32Array((N + 1) * (N + 1) * 3);
-  const uv = new Float32Array((N + 1) * (N + 1) * 2);
-  for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) {
-      const k = j * (N + 1) + i;
-      const x = map((i / N) * 2 - 1);
-      const z = map((j / N) * 2 - 1) + (COURSE.zMin + COURSE.zMax) / 2;
-      const y = duneHeight(x, z);
-      pos.set([x, y - 0.02, z], k * 3);
-      uv.set([x / 9, z / 9], k * 2);
-      // colour: redder in the troughs, paler on the crests, low-frequency patches everywhere
-      const n = fbm3(x / 900, z / 900, 3.1, 3);
-      const n2 = noise2(x / 240, z / 240);
-      const crest = Math.min(1, y / 22);
-      tc.setRGB(0.86 + 0.2 * n + 0.06 * n2 + 0.1 * crest, 0.79 + 0.18 * n + 0.05 * n2 + 0.08 * crest, 0.76 + 0.16 * n + 0.05 * n2 + 0.08 * crest);
-      col.set([tc.r, tc.g, tc.b], k * 3);
+/** Where the ground's columns or rows run: `n` even steps over the course, then ever wider ones to the horizon. */
+function lines(from: number, to: number, n: number, first: number, growth: number, reach: number): number[] {
+  const out = Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+  for (let step = first, d = first; d - step < reach; step *= growth, d += step) {
+    out.unshift(from - d);
+    out.push(to + d);
+  }
+  return out;
+}
+const GRID = {
+  columns: lines(-FLAT_X, FLAT_X, 8, 12, 1.055, 5800),
+  rows: lines(COURSE.zMin - 60, COURSE.zMax + 260, 110, 26, 1.06, 4600),
+};
+/** Slow phones get every other column and row. */
+const sparse = (all: number[]) => all.filter((_, i) => i % 2 === 0);
+const SPARSE = { columns: sparse(GRID.columns), rows: sparse(GRID.rows) };
+
+/** Ground out to the horizon: its height and how red or pale the sand is, row by row. */
+export function groundModel(simple: boolean) {
+  const { columns, rows } = simple ? SPARSE : GRID;
+  const n = columns.length * rows.length;
+  const height = new Float32Array(n);
+  const shade = new Float32Array(n);
+  let k = 0;
+  for (const z of rows) {
+    for (const x of columns) {
+      height[k] = duneHeight(x, z);
+      shade[k++] = 0.2 * fbm3(x / 900, z / 900, 3.1, 3) + 0.06 * noise2(x / 240, z / 240); // low-frequency patches
     }
   }
-  const idx: number[] = [];
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const a = j * (N + 1) + i;
-      const b = a + N + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  return { pos, col, uv, idx: new Uint16Array(idx) };
+  return { height, shade };
 }
 
-export function buildGround(data: Surfaces): Mesh {
-  const { pos, col, uv, idx } = data.terrain.ground;
-  const geo = new BufferGeometry();
-  geo.setAttribute('position', new BufferAttribute(pos, 3));
-  geo.setAttribute('color', new BufferAttribute(col, 3));
-  geo.setAttribute('uv', new BufferAttribute(uv, 2));
-  geo.setIndex(new BufferAttribute(idx, 1));
-  geo.computeVertexNormals();
-  const tex = surfaceMap(data.landscape.sand);
-  const nrm = surfaceMap(data.landscape.sandNormal, true);
-  const mat = new MeshStandardMaterial({ map: tex, normalMap: nrm, vertexColors: true, roughness: 0.97 });
-  mat.normalScale.set(0.85, 0.85);
-  registerNormalMap(mat);
-  const m = new Mesh(geo, mat);
+export function buildGround(data: Surfaces, simple: boolean): Mesh {
+  const { height, shade } = data.land.ground;
+  const { columns, rows } = simple ? SPARSE : GRID;
+  const geo = heightField(columns, rows, height, (k, out, at) => {
+    // redder in the troughs, paler on the crests
+    const crest = Math.min(1, height[k] / 22);
+    const s = shade[k];
+    out[at] = 0.86 + s + 0.1 * crest;
+    out[at + 1] = 0.79 + 0.9 * s + 0.08 * crest;
+    out[at + 2] = 0.76 + 0.8 * s + 0.08 * crest;
+  });
+  const pos = geo.attributes.position.array;
+  const uv = new Float32Array((pos.length / 3) * 2);
+  for (let i = 0, k = 0; k < pos.length; k += 3) {
+    uv[i++] = pos[k] / 9;
+    uv[i++] = pos[k + 2] / 9;
+  }
+  geo.setAttribute('uv', new BufferAttribute(uv, 2)).translate(0, -0.02, 0);
+  const m = new Mesh(geo, surfaceMaterial(surfaceMap(data, 'sand'), { grain: 'sand', map: reliefMap(), scale: 0.85 }, 0.97));
   m.receiveShadow = true;
   return m;
 }
 
-/** One rock: its corners and their normals (made off the main thread, see surfaces.ts). */
-function rock(seed: number) {
-  const g = new IcosahedronGeometry(1, 9);
-  const pos = g.attributes.position;
-  const v = new Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const r = 0.55 + 0.75 * ridged3(v.x * 1.6 + seed, v.y * 1.6, v.z * 1.6 - seed, 5) + 0.15 * fbm3(v.x * 6, v.y * 6 + seed, v.z * 6, 2);
-    v.multiplyScalar(r);
-    if (v.y < 0) v.y *= 0.15;
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  g.computeVertexNormals();
-  return { pos: pos.array as Float32Array, normal: g.attributes.normal.array as Float32Array };
+const ball = (simple: boolean) => mergeVertices(new IcosahedronGeometry(1, simple ? 5 : 9).deleteAttribute('uv'));
+
+/** The rocks of the red ranges: how far each corner of the ball is pulled out. */
+export function rockModels(simple: boolean) {
+  const pos = ball(simple).attributes.position;
+  return [1.3, 7.7, 15.1].map((seed) => Float32Array.from({ length: pos.count }, (_, i) => {
+    const { x, y, z } = tmp.fromBufferAttribute(pos, i);
+    return 0.55 + 0.75 * ridged3(x * 1.6 + seed, y * 1.6, z * 1.6 - seed, 5) + 0.15 * fbm3(x * 6, y * 6 + seed, z * 6, 2);
+  }));
 }
 
-export const rockModels = () => [1.3, 7.7, 15.1].map(rock);
-
 /** Rocky red ranges on every horizon, softened by the haze. */
-export function mountains(rocks: Surfaces['rocks']): Object3D[] {
-  const mat = new MeshStandardMaterial({ roughness: 1, flatShading: true });
-  const geos = rocks.map(({ pos, normal }) =>
-    new BufferGeometry().setAttribute('position', new BufferAttribute(pos, 3)).setAttribute('normal', new BufferAttribute(normal, 3)));
+export function mountains(land: Land, simple: boolean): Object3D[] {
+  const round = ball(simple);
+  const geos = land.rocks.map((radius) => {
+    const geo = round.clone();
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      tmp.fromBufferAttribute(pos, i).multiplyScalar(radius[i]);
+      if (tmp.y < 0) tmp.y *= 0.15; // flat underneath
+      pos.setXYZ(i, tmp.x, tmp.y, tmp.z);
+    }
+    geo.computeVertexNormals();
+    return finish(white(geo), [1, 0, 0]);
+  });
   const placements: [number, number, number][] = [];
   const range = (n: number, fx: () => number, fz: () => number) => {
     for (let i = 0; i < n; i++) placements.push([fx(), fz(), 0.7 + Math.random() * 0.6]);
@@ -145,7 +149,7 @@ export function mountains(rocks: Surfaces['rocks']): Object3D[] {
   placements.forEach((_, i) => per[i % geos.length].push(i));
   return geos.map((geo, gi) => {
     const ids = per[gi];
-    const im = new InstancedMesh(geo, mat, ids.length);
+    const im = new InstancedMesh(geo, paintedMaterial(), ids.length);
     ids.forEach((id, k) => {
       const [x, z, s] = placements[id];
       tq.setFromAxisAngle(tmp.set(0, 1, 0), Math.random() * Math.PI * 2);

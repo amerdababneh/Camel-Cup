@@ -1,5 +1,6 @@
 import { setLanguage } from '../i18n/locale';
 import type { Lang } from '../settings';
+import { AskView } from './AskView';
 import { HomeView } from './HomeView';
 import { Loader } from './Loader';
 import { LobbyView } from './LobbyView';
@@ -36,6 +37,7 @@ export class Hud {
   readonly lobby = new LobbyView();
   readonly home = new HomeView();
   readonly pause = new PauseView();
+  readonly ask = new AskView();
   readonly results = new ResultsView();
   readonly settings: SettingsView;
   readonly touch = new TouchControls();
@@ -43,7 +45,7 @@ export class Hud {
   readonly practice = new PracticeView(this.guide);
 
   constructor(root: HTMLElement, raceOnly = false) {
-    root.innerHTML = [Loader, RaceHud, Messages, MenuView, LobbyView, HomeView, PauseView, SettingsView, ResultsView, TouchControls, SwipeGuide, PracticeView]
+    root.innerHTML = [Loader, RaceHud, Messages, MenuView, LobbyView, HomeView, PauseView, SettingsView, ResultsView, AskView, TouchControls, SwipeGuide, PracticeView]
       .filter((v) => !raceOnly || !(AROUND as readonly unknown[]).includes(v))
       .map((v) => v.template)
       .join('\n');

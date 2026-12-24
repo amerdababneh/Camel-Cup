@@ -1,5 +1,6 @@
 import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
 import { arabicDigits } from '../util/format';
+import type { Ground, Picture } from './surfaces';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -18,24 +19,44 @@ function makeCanvas(w: number, h = w): [HTMLCanvasElement, Ctx] {
   return [c, c.getContext('2d', { willReadFrequently: true })!];
 }
 
-/** Use decoded tiles directly. Only procedural fallbacks need a canvas copy. */
-export function surfaceMap(image: ImageData | ImageBitmap | HTMLImageElement, normal = false, clampAcross = false) {
-  let source: HTMLCanvasElement | HTMLImageElement | ImageBitmap;
-  if (image instanceof ImageData) {
-    const [canvas, ctx] = makeCanvas(image.width, image.height);
-    ctx.putImageData(image, 0, 0);
-    source = canvas;
-  } else {
-    source = image;
+const ground = new Map<keyof Ground, Texture>();
+/** One of the ground's pictures, repeating along it. */
+export function surfaceMap(pictures: Ground, name: keyof Ground, clampAcross = false): Texture {
+  const texture = reliefMap(clampAcross);
+  texture.colorSpace = SRGBColorSpace;
+  fill(texture, pictures[name]);
+  ground.set(name, texture);
+  return texture;
+}
+
+/** The ground's pictures in another size. */
+export function repaintGround(pictures: Ground) {
+  for (const [name, texture] of ground) {
+    texture.dispose(); // graphics memory of the old size
+    fill(texture, pictures[name]);
   }
-  const texture = new Texture<HTMLCanvasElement | HTMLImageElement | ImageBitmap>(source);
-  texture.needsUpdate = true;
-  if ('close' in source) texture.flipY = false; // a bitmap comes turned already
-  if (!normal) texture.colorSpace = SRGBColorSpace;
+}
+
+/** The ground's relief: its picture comes later (`fill`), if it is shown at all. */
+export function reliefMap(clampAcross = false): Texture {
+  const texture = new Texture();
   texture.wrapS = clampAcross ? ClampToEdgeWrapping : RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.anisotropy = 8;
   return texture;
+}
+
+/** Uses decoded pictures directly. Only those made on this device need a canvas copy. */
+export function fill(texture: Texture, image: Picture) {
+  if (image instanceof ImageData) {
+    const [canvas, ctx] = makeCanvas(image.width, image.height);
+    ctx.putImageData(image, 0, 0);
+    texture.image = canvas;
+  } else {
+    texture.image = image;
+    if ('close' in image) texture.flipY = false; // a bitmap comes turned already
+  }
+  texture.needsUpdate = true;
 }
 
 function toTexture(c: HTMLCanvasElement, repeat = true): CanvasTexture {
@@ -141,9 +162,26 @@ export function neckNumberTexture(num: number): CanvasTexture {
   return toTexture(c, false);
 }
 
-/** Distance-to-go board, e.g. "400" with Arabic-Indic digits underneath. */
-export function signTexture(metres: number): CanvasTexture {
-  const [c, g] = makeCanvas(256, 160);
+/** All the distance-to-go boards on one picture, four across. `cell(i)`: where board i sits on it (u, v, width, height). */
+export function signTexture(metres: number[]): { texture: CanvasTexture; cell: (i: number) => [number, number, number, number] } {
+  const rows = Math.ceil(metres.length / 4);
+  const [c, g] = makeCanvas(1024, rows * 160);
+  metres.forEach((m, i) => {
+    g.save();
+    g.translate((i % 4) * 256, Math.floor(i / 4) * 160);
+    signBoard(g, m);
+    g.restore();
+  });
+  // a hair inside each board, so its neighbour never shows along the edge
+  const pad = 1.5;
+  return {
+    texture: toTexture(c, false),
+    cell: (i) => [((i % 4) * 256 + pad) / 1024, 1 - (Math.floor(i / 4) * 160 + 160 - pad) / (rows * 160), (256 - 2 * pad) / 1024, (160 - 2 * pad) / (rows * 160)],
+  };
+}
+
+/** One board, e.g. "400" with Arabic-Indic digits underneath. */
+function signBoard(g: Ctx, metres: number) {
   g.fillStyle = '#f7f3ea';
   g.fillRect(0, 0, 256, 160);
   g.strokeStyle = '#a3262a';
@@ -157,7 +195,6 @@ export function signTexture(metres: number): CanvasTexture {
   g.fillStyle = '#a3262a';
   g.font = 'bold 38px Tahoma, Arial, sans-serif';
   g.fillText(`${arabicDigits(metres)} م`, 128, 122);
-  return toTexture(c, false);
 }
 
 /** Eight-point star lattice used on banners and trackside boards. */

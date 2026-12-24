@@ -14,11 +14,15 @@ export const ROADS = [
 // Bump when changing the geometry or texture recipes. Course dimensions invalidate automatically.
 export const surfaceVersion = JSON.stringify([2, COURSE, TRACK, TILE, ROAD_TILE, RACE.fieldSize, RACE.firstLane, RACE.laneWidth]);
 
+// The same for the shapes of the land.
+export const landVersion = JSON.stringify([1, COURSE]);
+
+const land = (simple: boolean) => ({ ground: groundModel(simple), ranges: rangeModels(simple), rocks: rockModels(simple) });
+
 export const jobs = {
-  terrain() {
-    return { ground: groundModel(), ranges: rangeModels() };
-  },
-  rocks: rockModels,
+  land: () => land(false),
+  /** Coarser, for slow phones. */
+  'land-low': () => land(true),
   track() {
     const lanes = Array.from({ length: RACE.fieldSize }, (_, i) => RACE.firstLane + i * RACE.laneWidth);
     return trackTextures(2 * HALF, TILE, HALF - TRACK.width / 2, lanes);
@@ -39,6 +43,11 @@ export const jobs = {
 };
 export type Generated = { [K in keyof typeof jobs]: ReturnType<typeof jobs[K]> };
 
-export type Terrain = Generated['terrain'];
-type Decoded<T> = T extends ImageData ? ImageData | ImageBitmap | HTMLImageElement : { [K in keyof T]: Decoded<T[K]> };
-export type Surfaces = Pick<Generated, 'terrain' | 'rocks'> & Decoded<Omit<Generated, 'terrain' | 'rocks'>>;
+/** The land's shapes in their shortest form: heights on a grid, and rocks as how far each corner is from the middle. */
+export type Land = Generated['land'];
+export type Picture = ImageData | ImageBitmap | HTMLImageElement;
+/** `sandNormal`, `grain` and `relief` (the track's) are the ground's relief: Low does without. */
+export type PictureName = 'track' | 'sand' | 'berm' | 'left' | 'right' | 'relief' | 'sandNormal' | 'grain';
+/** The pictures of the ground, the course and the roads. */
+export type Ground = Record<'track' | 'sand' | 'berm' | 'left' | 'right', Picture>;
+export type Surfaces = Ground & { land: Land };

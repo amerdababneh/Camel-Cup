@@ -1,5 +1,5 @@
-import { lang, tr } from '../i18n/locale';
-import { STYLE_LABEL, type CamelDef } from '../race/field';
+import { lang } from '../i18n/locale';
+import type { CamelDef } from '../race/field';
 
 /** Element by id; the UI templates are mounted once, so every id is known to exist. */
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -31,8 +31,6 @@ export function segmented<T>(container: HTMLElement, values: readonly T[], selec
 
 /** The camel's name in the current language. */
 export const camelName = (d: CamelDef) => (lang() === 'ar' ? d.nameAr : d.name);
-
-export const styleLabel = (d: CamelDef) => tr(STYLE_LABEL[d.style]);
 
 /** Inline SVG icon from the sprite in index.html. */
 export const icon = (id: string, cls = '') => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;

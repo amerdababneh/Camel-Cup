@@ -50,10 +50,10 @@ const p = new Vector3();
 
 /**
  * A moving shot that stands as close to a group of camels as still fits them all, their riders' names included.
- * `t` is how long it has been on. Writes the anchor (at the front camel) and the camera's position and aim
- * relative to it.
+ * `t` is how long it has been on; `keep` stays in the picture however far behind it is. Writes the anchor (at the
+ * front camel) and the camera's position and aim relative to it.
  */
-export function groupShot(view: View, t: number, group: readonly Runner[], startZ: number, aspect: number, anchor: Vector3, pos: Vector3, look: Vector3) {
+export function groupShot(view: View, t: number, group: readonly Runner[], startZ: number, aspect: number, anchor: Vector3, pos: Vector3, look: Vector3, keep?: Runner) {
   const lead = group.reduce((a, b) => (b.pos.z > a.pos.z ? b : a));
   const along = view.line === undefined ? (z: number) => z : hold;
   const front = along(lead.pos.z);
@@ -97,7 +97,7 @@ export function groupShot(view: View, t: number, group: readonly Runner[], start
     };
     for (const run of group) {
       const lag = front - along(run.pos.z);
-      const gone = smoothstep(span, span * 3, lag); // left behind: the picture closes in on the others
+      const gone = run === keep ? 0 : smoothstep(span, span * 3, lag); // left behind: the picture closes in on the others
       fit(MathUtils.lerp(run.pos.x, lead.pos.x, gone), -lag * (1 - gone));
     }
     if (view.line !== undefined && front > runIn) fit(lead.pos.x * (1 - smoothstep(runIn, 0, front)), runIn - front);

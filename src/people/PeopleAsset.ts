@@ -1,10 +1,13 @@
-import { Box3, BufferAttribute, BufferGeometry, Group, Material, MeshStandardMaterial, Object3D, Vector3, type Texture } from 'three';
+import { Box3, BufferAttribute, type BufferGeometry, DoubleSide, Group, MeshStandardMaterial, Object3D, Vector3, type Texture } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { SimplifyModifier } from 'three/addons/modifiers/SimplifyModifier.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { prebaked } from '../assets/generatedCache';
 import { MODELS, type ModelKey } from '../assets/manifest';
+import { plainShape, shapeOf } from '../assets/plainShape';
 import { aimBone, bakePose, boneInfluence, findNode, findSkinnedMesh } from '../assets/skinning';
+import { finish, finishes } from '../util/painted';
+import { white } from '../world/surfaceFx';
 
 /** Bodies are posed with target directions (model space, character faces +Z, its left is +X). */
 export type Dir = [number, number, number];
@@ -50,7 +53,7 @@ const FAMILIES: Record<Family, Pose[]> = {
 };
 
 /** Triangle budget per LOD as a fraction of the original. */
-export const LOD_RATIOS = [1, 0.12, 0.03];
+export const LOD_RATIOS = [1, 0.36, 0.1];
 
 export interface PersonLods {
   /** LOD 0..2 geometries with position/normal/uv, aD1..aD3 (pose deltas) and aMask (body, head). */
@@ -70,14 +73,13 @@ export interface PersonAsset {
   families: Record<Family, PersonLods>;
   /** Normalised, skinned template for the few animated performers (rest pose, faces +Z, feet at 0). */
   template: Group;
-  materials: Material[];
 }
 
 /**
  * Bakes a rigged person GLB into posed, instancing-ready geometry: per pose family a base pose plus
- * three arm-pose deltas, at three levels of detail.
+ * three arm-pose deltas, at three levels of detail. `simple`: no relief or gloss pictures, for slow phones.
  */
-export async function preparePerson(gltf: GLTF, name: string, height: number): Promise<PersonAsset | null> {
+export async function preparePerson(gltf: GLTF, name: string, height: number, simple = false): Promise<PersonAsset | null> {
   const src = findSkinnedMesh(gltf.scene);
   if (!src) return null;
   const template = new Group();
@@ -85,12 +87,17 @@ export async function preparePerson(gltf: GLTF, name: string, height: number): P
   fit.add(gltf.scene);
   template.add(fit);
   template.updateMatrixWorld(true);
-  const box = new Box3().setFromObject(template, true);
-  fit.scale.setScalar(height / Math.max(1e-6, box.max.y - box.min.y));
-  template.updateMatrixWorld(true);
-  box.setFromObject(template, true);
-  const c = box.getCenter(new Vector3());
-  fit.position.set(-c.x, -box.min.y, -c.z);
+  const facts = [3, MODELS[name as ModelKey]?.bytes, name, height, src.geometry.attributes.position.count];
+  const fitted = await prebaked('people/fit-' + name, JSON.stringify(facts), async () => {
+    const box = new Box3().setFromObject(template, true);
+    fit.scale.setScalar(height / Math.max(1e-6, box.max.y - box.min.y));
+    template.updateMatrixWorld(true);
+    box.setFromObject(template, true);
+    const c = box.getCenter(new Vector3());
+    return { scale: fit.scale.x, position: [-c.x, -box.min.y, -c.z] };
+  });
+  fit.scale.setScalar(fitted.scale);
+  fit.position.fromArray(fitted.position);
   template.updateMatrixWorld(true);
   gltf.scene.traverse((o) => {
     o.castShadow = o.receiveShadow = true;
@@ -102,33 +109,32 @@ export async function preparePerson(gltf: GLTF, name: string, height: number): P
   const families = {} as Record<Family, PersonLods>;
 
   for (const fam of Object.keys(FAMILIES) as Family[]) {
-    const version = JSON.stringify([2, MODELS[name as ModelKey]?.bytes, name, height, src.geometry.attributes.position.count,
-      FAMILIES[fam], LOD_RATIOS]);
-    const data = await prebaked('crowd-' + name + '-' + fam, version, () => bakeFamily(template, height, fam, simplifier));
+    const version = JSON.stringify([facts, FAMILIES[fam], LOD_RATIOS]);
+    const data = await prebaked('people/' + name + '-' + fam, version, () => bakeFamily(template, height, fam, simplifier));
     families[fam] = {
       pivot: new Vector3().fromArray(data.pivot),
       lift: data.lift,
-      lods: data.lods.map(({ attributes, index }) => {
-        const g = new BufferGeometry();
-        for (const [key, { array, itemSize, normalized }] of attributes) {
-          g.setAttribute(key, new BufferAttribute(array, itemSize, normalized));
-        }
-        if (index) g.setIndex(new BufferAttribute(index, 1));
+      lods: data.lods.map((lod) => {
+        const g = shapeOf(lod);
         g.computeBoundingSphere();
         return g;
       }),
     };
   }
 
+  // the dancers then share the shader of what the camels wear (see camel/gear)
+  if (simple) {
+    src.material = finishes(new MeshStandardMaterial({ map: mat.map, vertexColors: true, roughness: 1, side: DoubleSide }));
+    finish(white(src.geometry), [0.9, 0, 0]);
+  }
   return {
     name,
     height,
     map: mat.map,
-    normalMap: mat.normalMap,
-    roughnessMap: mat.roughnessMap,
+    normalMap: simple ? null : mat.normalMap,
+    roughnessMap: simple ? null : mat.roughnessMap,
     families,
     template,
-    materials: [mat],
   };
 }
 
@@ -192,13 +198,7 @@ async function bakeFamily(template: Group, height: number, fam: Family, simplifi
   return {
     pivot: pivot.toArray(),
     lift,
-    lods: lods.map(g => ({
-      index: g.index?.array,
-      attributes: Object.entries(g.attributes).map(([name, attr]) => {
-        const { array, itemSize, normalized } = 'isInterleavedBufferAttribute' in attr ? attr.clone() : attr;
-        return [name, { array, itemSize, normalized }] as const;
-      }),
-    })),
+    lods: lods.map(plainShape),
   };
 }
 

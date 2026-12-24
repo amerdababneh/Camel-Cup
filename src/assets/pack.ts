@@ -14,8 +14,8 @@ interface Header {
 }
 
 const REF = '$array';
-/** Attributes that 8 bits are plenty for. */
-const COARSE = new Set(['normal', 'aMask']);
+/** What 8 bits are plenty for. */
+const COARSE = new Set(['normal', 'aMask', 'shade']);
 const align = (n: number) => (n + 3) & ~3;
 
 export function pack(values: unknown): Uint8Array<ArrayBuffer> {
@@ -57,7 +57,7 @@ export function pack(values: unknown): Uint8Array<ArrayBuffer> {
   const walk = (v: unknown, coarse = false): unknown => {
     if (ArrayBuffer.isView(v)) return { [REF]: store(v, coarse) };
     if (Array.isArray(v)) return v.map((x) => walk(x, coarse || COARSE.has(v[0])));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, coarse)]));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, coarse || COARSE.has(k))]));
     return v;
   };
 

@@ -6,61 +6,87 @@ flags and palms lining the roads, a full grandstand and majlis at the finish.
 Three.js + TypeScript + Vite, standalone.
 
 ```
-npm install      # also copies the Draco/KTX2 decoders to public/decoders
+npm install
 npm run dev      # http://localhost:5173  (also on your network: open the Network address Vite prints)
 npm run build    # dist/
+npm run preview  # play the built game, also on your network
 ```
 
+**Online:** https://camel-cup.pages.dev (Cloudflare Pages, project `camel-cup`). A new version goes up with
+
+```
+npm run build
+npx wrangler pages deploy dist --project-name camel-cup --branch main
+```
+
+`public/_headers` lets browsers keep the built files. Rooms opened there need the internet (see below).
+
 **On a phone (same Wi-Fi):** open the *Network* address `npm run dev` prints (for example `http://192.168.1.37:5173`). The dev server sends phones about 25 MB in 170 files; to play rather than develop, `npm run build` and `npm run preview` load much faster.
-They start on High quality like every device, at a resolution that adapts to keep them smooth (Graphics is under the gear).
+Phones with little memory, few cores or a weak graphics chip start on Low graphics, everything else on High (tablets always). The resolution adapts to keep
+the race smooth, and a device that still can't keep up goes to a lower level after the race and stays there, unless the player has picked one in Settings (`src/util/device.ts`, `startQuality` in `src/settings.ts`).
 
 **Before the race:** the eight camels stand in a line in the open desert. Use the arrows, swipe, ←/→ (or A/D),
 or tap a numbered dot, and the camera glides to the next camel. Each one shows its **max speed** (km/h),
-**max stamina** and a star **rating**: fast camels tire quickly, stayers can sprint for longer.
+**max stamina** and when to sprint. The camels are equal: what one has in speed another has in stamina, so a fast one
+sprints late and a stayer early. The computer's riders race by the same rules as people.
+
+**In the race:** a speedometer at the bottom (blue up to Pace, gold for a Sprint), stamina and the course at the top. The
+camels' names stand over them from the countdown until the leader has run 100 m, and shrink with distance. At the finish
+they come back, each with the place it came in (`NAMES` in `src/Game.ts`): the camels near you as they cross the line, and
+all of them once you are home.
 
 **Controls:** **Sprint** (W/↑ or the gold button) runs at top speed and burns stamina; **Pace** (S/↓ or the blue button)
-gallops a little slower and wins stamina back. Space switches between them. Run the bar empty and the camel is tired:
+gallops a little slower and wins stamina back. Hold either one; Space sprints too, and the last one pressed wins. Changing over doesn't break the run: with neither held the camel
+paces on for a second (`RACE.letGo`), and only then slows to a stop. Run the bar empty and the camel is tired:
 it drops to pace and can't sprint again until it has recovered some stamina. A/D or ←/→ drift across the track
 · C or 1–3 camera · Esc/P pause · M mute. The buttons work with touch and the mouse.
 
-**Cameras:** chase (riding just behind the hump, the default) · side (tracking outside the rail) · TV (long lens from the stands side), picked in Settings or with C / 1–3.
-The finish camera and slow motion cut in automatically when you're in the fight at the line.
+**Home:** the pause menu, the results and the lobby's back arrow lead back to the home screen, to change between single player and multiplayer at any time.
+In a room this closes the room for everyone, so with riders in it the game asks first; "Back to lobby" in the same menu keeps the room. A rider leaves the room with
+Home in the phone's Settings or under the results, and can join again with the room ID.
 
-**Multiplayer:** everyone rides on their own phone or computer (scan the QR code, type a name, pick a camel), in the full 3D race
+**Cameras:** chase (riding just behind the hump, the default) · side (tracking outside the rail) · TV (long lens from the stands side), picked in Settings or with C / 1–3.
+The finish camera and slow motion cut in automatically when you're in the fight at the line; once you are home, the camera faces the camels coming in, then the winner if that one is far ahead.
+
+**Multiplayer:** everyone rides on their own phone or computer (scan the QR code, type a name, pick a camel and, on a touch screen, the controls: Two-finger or Easy), in the full 3D race
 seen from their own camel. The host's screen shows the same race as live television: an automatic director cuts between a
 close shot of riders running together, side-on, from the front, from a crane, from the rail, over a rider's shoulder and a long lens up the
-run-in, with the riders' names over their camels and the standings at the side. Nobody has to be in every picture; close duels, the
+run-in, with a name over every camel (its rider's, or its own where the computer rides) and the standings at the side. Nobody has to be in every picture; close duels, the
 leaders and whoever hasn't been seen for a while decide what comes next, and every rider is shown coming home.
-Start waits until the race has loaded on every rider's phone (pressing it again starts anyway).
+Only the host starts the race, once somebody is there to ride. Start waits until the race has loaded on every rider's phone (pressing it again starts anyway).
 The host's page runs the race and sends it to the phones 20 times a second; they send back the riding. A phone that is
-still loading, or can't show 3D, rides on the same race screen without the picture.
-With "Host plays too" on in the lobby, the host types a name, takes a free camel and rides it on the host's screen, with the keys,
+still loading, or can't show 3D, rides on the same race screen without the picture. When a phone goes quiet for more than a second, the computer rides its camel
+until it is back; when the host goes quiet for about five, the phones connect again by themselves.
+With "Host plays too" on in the lobby, the host goes to the camel selection, types a name and takes a free camel there (on a touch screen the controls too), and rides it on the host's screen, with the keys,
 the mouse or touch. That screen then shows the race from the host's camel instead of the broadcast. A phone can host this way too.
+
+**Without the internet:** the computer that serves the game (`npm run dev` or `npm run preview`) also brings phones and host together, with PeerJS's own
+connection server at `/peer`. The same Wi-Fi is all a room needs then, with the code scanned or typed. Where that server is missing, on a website for example, they meet
+through PeerJS's public one, which needs the internet.
 
 **Did you know…?** Two seconds after the home screen comes up, a small card shows one fact about camels and hajin racing. Facts
 are picked at random, and none comes back on a device before all of them have been shown.
 
 **Settings** (same options as Shabra-Qamar, saved in the browser): Ambience and Sound effects switches, Language
-(العربية / English, right-to-left in Arabic; `?lang=ar` in the address opens in Arabic), Graphics (Low / Medium / High,
-applied live; crowd size, scenery, parked cars and anti-aliasing follow on the next visit), Camera, Key hints, Camera shake, Full screen.
-The sound button next to pause (or M) mutes everything.
+(العربية / English, right-to-left in Arabic; `/?lang-en` in the address opens in English and `/?lang-ar` in Arabic, and the device keeps it), Graphics (Low / Medium / High,
+applied live; crowd size, scenery, parked cars, finer models and anti-aliasing follow on the next visit), Camera, Key hints, Camera shake, Full screen (not on iPhone and iPad).
+The sound button next to pause (or M) mutes everything. While the game isn't active (another tab, window or app, or a locked phone) all sound stops, and goes on from there on return. A host's TV view keeps its sound while another window is in use, as long as its page is in sight.
 
 **Graphics presets.** Shadows of everything that stands still (stands, rails, gantries, signs, flags, palms, crowd)
 are baked once into a long static shadow map at load; the live shadow map only carries camels, jockeys and cars.
-*Low*: resolution 1×, no anti-aliasing, no live shadow map (soft blob shadows under camels and cars), flat sky
-light, no surface normal maps, sparser crowd and scenery. *Medium*: 1.5×, live 1024 shadow map, sky light and
-normal maps. *High*: 2×, live 2048 soft shadows, lens flare and sun rays, a warmer summer haze, and heat mirage
-shimmering on the far track and roads.
+*Low*: resolution 1.25×, no anti-aliasing, no live shadow map (soft blob shadows under camels and cars), flat sky
+light, no surface normal maps, coarser models and ground, sparser crowd and scenery. *Medium*: 1.5×, live 1024 shadow map, sky light and
+normal maps. *High*: 2×, live 2048 soft shadows, lens flare, sun rays and a light summer haze.
 
 ## Home screen art
 
-The home screen (between loading and the camel selection) shows `public/ui/home-bg.jpg` full-bleed, cropped to fill any screen; until that file exists it shows the loading screen's drawn desert. Use a 16:9 landscape image, at least 1920×1080, with the main subject in the middle third: the title sits over the top quarter and PLAY over the bottom quarter, and tall phone screens crop the sides.
+The home screen (between loading and the camel selection) shows `public/ui/home-bg.webp` full-bleed, cropped to fill any screen; until that file exists it shows the loading screen's drawn desert. Use a 16:9 landscape image, at least 1920×1080, with the main subject in the middle third: the title sits over the top quarter and PLAY over the bottom quarter, and tall phone screens crop the sides.
 
 ## Commentary and recorded sound
 
 An Arabic race caller in the style of Gulf camel racing: a welcome ("بسم الله وعلى بركة الله"), then one unbroken
 chant from the off to the line (the leaders by name, chasers by name, neck number or colour, distance calls, short
-verses) and the winner chanted home, in Saudi dialect through the track's loudspeakers. The script is
+verses), the winner chanted home and a goodbye, a different one each time, in Saudi dialect through the track's loudspeakers. The script is
 `tools/chant-lines.mjs`; it is recorded in long takes, which the game cuts into phrases when it loads them.
 
 ```
@@ -94,7 +120,7 @@ If a model fails to load the game falls back to the procedural camel / simple fi
 | `src/core/` | `RenderSurface` (renderer, resize, adaptive resolution), `loadContent` (asset loading → world, cars, camel factory) |
 | `src/game/` | `RaceDirector` (live camera, finish cam, slow motion, excitement), `Broadcast` (the multiplayer host's automatic TV director), `RaceSounds` (race/car events → audio), `Commentary` (what the race caller says, and when) |
 | `src/config.ts`, `src/settings.ts` | Course, roads, venue, field size, car counts, colours; quality presets and saved settings |
-| `src/assets/` | GLB manifest and loader (Draco/KTX2/Meshopt), skinning helpers |
+| `src/assets/` | GLB manifest and loader (Meshopt), models and shapes prepared at build time (`generatedCache`), skinning helpers |
 | `src/camel/` | `GltfCamel`, `CamelAsset`, `tack`, `ProceduralCamel` (fallback), `types` |
 | `src/people/` | `Crowd`, `PeopleAsset`, `Performers` (razfa troupe) |
 | `src/cars/` | `CarModels`, `CarFleet` |
@@ -104,12 +130,15 @@ If a model fails to load the game falls back to the procedural camel / simple fi
 | `src/input/` | Keyboard/touch `Input`, `TwoFinger` gestures, `RideControls` (both together, for the race screen), `PlayerInput` type |
 | `src/multi/` | `RaceHost` (the room: seats, phones coming and going, sending the race), `RaceFollower` (a phone's copy of the host's race) |
 | `src/pad/` | `Pad` (a rider's page: join, camel, race, results), `PadSession` (its connection), `FlatRace` (the race screen without the 3D picture), `RunRhythm` |
-| `src/net/` | `protocol` (the messages between host and phones), `PeerRoom` (WebRTC room), `shareUrl` |
-| `src/fx/` | `Dust`, `CamelPost` (grade, vignette, grain), `ScreenFeed` (big-screen feed), `LensFlare` (High: sun rays, lens ghosts, summer haze), `BlobShadows` (Low) |
+| `src/net/` | `protocol` (the messages between host and phones), `PeerRoom` (WebRTC room), `peer` (which connection server to use), `prepare` (keeps the page moving while the browser gets ready for the first link), `shareUrl` |
+| `src/fx/` | `Dust`, `CamelPost` (grade, vignette, grain), `ScreenFeed` (big-screen feed), `LensFlare` (High: sun rays, lens ghosts, summer haze), `ContactShadows` |
 | `src/audio/` | `CamelAudio` (buses; recorded crowd, wind, footsteps with synthesised fallbacks; horns), `Commentator` (strings the recorded phrases into one chant, through a loudspeaker), `chantTake` (cuts a take into phrases) |
-| `src/ui/` | `Hud` mounts the views: `Loader`, `MenuView`, `RaceHud`, `Messages`, `PauseView`, `SettingsView`, `ResultsView`, `TouchControls`; `dom` helpers |
+| `src/ui/` | `Hud` mounts the views: `Loader`, `HomeView`, `LobbyView`, `MenuView`, `RaceHud`, `Messages`, `PauseView`, `SettingsView`, `ResultsView`, `AskView` (a question over everything, as before a room closes), `TouchControls`; `controlsChoice` (Two-finger or Easy, next to the name and camel); `dom` helpers |
 | `src/i18n/` | `locale` (English → Arabic strings, `tr()`, language switch: direction, title, static text), `trivia` (the "Did you know…?" facts: one row each, in both languages) |
-| `src/util/` | `format` (ordinals, clock, margins, Arabic digits), `device`, `storage`, `parts`, `noise`, `image` |
+| `src/util/` | `format` (ordinals, clock, margins, Arabic digits), `device`, `fullscreen`, `storage`, `noZoom` (iPhones keep the page at its size), `parts`, `noise`, `image` |
 | `src/styles/` | `index.css` imports the per-area sheets |
-| `tools/bake-models.cjs` | Prepares the crowd's poses and the saddle blanket ahead of time (`assets/generated/models.bin`), so phones don't have to. Run it after changing a person or camel model; until then the game prepares them on the device |
+| `tools/shrink-models.mjs` | Writes the small copies of the models that the game loads (`assets/generated/*.glb`) from the originals in `assets/models/`. Run it after changing a model, then `bake-models` |
+| `tools/bake-models.cjs` | Prepares the crowd's poses, the saddle blanket, the ground, the mountains and the cars ahead of time (`assets/generated/*.bin`; the `-low` ones are for Low graphics), so phones don't have to. Run it after changing a model, a car's shape (raise `CAR_VERSION`) or the land; until then the game prepares them on the device |
+| `tools/bake-surfaces.cjs` | Paints the pictures of the ground, the course and the roads (`assets/surfaces/*.webp`; the `-low` ones are for Low graphics). Run it after changing how one is painted |
+| `tools/vite-peer-server.js` | The connection server for rooms without the internet, in `npm run dev` and `npm run preview` |
 | `tools/viewer.html` | Dev asset lab: `http://localhost:5173/tools/viewer.html` |

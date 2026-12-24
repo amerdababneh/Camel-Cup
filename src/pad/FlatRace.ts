@@ -24,7 +24,7 @@ export class FlatRace {
   }
 
   start(field: CamelDef[], post: number, distance: number) {
-    this.runners = field.map((def) => ({ def, dist: 0, energy: 1, mode: null, spent: false, finished: false, place: 0, isPlayer: def.post === post }));
+    this.runners = field.map((def) => ({ def, dist: 0, speed: 0, energy: 1, mode: null, spent: false, finished: false, place: 0, isPlayer: def.post === post }));
     this.count = 0;
     this.hud.race.setup(this.runners, distance);
     this.hud.race.show(true);
@@ -43,6 +43,7 @@ export class FlatRace {
     const { spent, finished } = me;
     this.runners.forEach((r, i) => Object.assign(r, unpackCamel(m.camels[i])));
     const st = rank(this.runners);
+    hud.race.racing(m.phase === 'running');
     hud.race.updateStandings(st);
     hud.race.updatePlayer(me, st.indexOf(me) + 1, distance - me.dist);
     hud.touch.setMode(me.mode, me.spent);

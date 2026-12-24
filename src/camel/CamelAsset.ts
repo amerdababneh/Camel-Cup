@@ -66,6 +66,8 @@ export interface CamelAsset {
   length: number;
   /** Average texture colour, for tinting copies toward each runner's coat. */
   baseColor: Color;
+  /** For slow phones: a plainer coat. */
+  simple: boolean;
 }
 
 const DOWN = new Vector3(0, -1, 0);
@@ -138,53 +140,90 @@ function widthField(tri: Float32Array, box: Box3): (y: number, z: number, side: 
   return (y, z, side) => (side > 0 ? plus : minus)[cy(y) * nz + cz(z)];
 }
 
-export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
+/** Everything measured on the model once, at build time: how big it is and how its tack fits (see tools/bake-models.cjs). */
+interface CamelFit {
+  /** Scale and place of the model: CAMEL_HEIGHT tall, feet on the ground, centred. */
+  scale: number;
+  position: number[];
+  min: number[];
+  max: number[];
+  blanket: ReturnType<BufferGeometry['toJSON']>;
+  cover: Float32Array;
+  seatU: number;
+  jockey: { bone: string; local: number[]; top: number };
+  halter: { bone: string; boneInv: number[]; nose: number[]; noseR: [number, number]; crown: number[]; crownR: [number, number] };
+  baseColor: number[];
+}
+
+/** `simple`: fewer triangles and a plainer coat, for slow phones. */
+export async function prepareCamel(gltf: GLTF, simple = false): Promise<CamelAsset | null> {
   const model = gltf.scene;
   const mesh = findSkinnedMesh(model);
   if (!mesh) return null;
+  // the file also brings a lighter set of triangles over the same corners
+  let light: SkinnedMesh | null = null;
+  model.traverse((o) => {
+    if (o.userData.level && isSkinned(o)) light = o;
+  });
+  const lighter = light as SkinnedMesh | null;
+  lighter?.removeFromParent();
 
-  // ---------- normalise: height, centre, feet on the ground ----------
   const template = new Group();
   const fit = new Group();
   fit.add(model);
   template.add(fit);
   template.updateMatrixWorld(true);
-  const box = new Box3().setFromObject(template, true);
-  const scale = CAMEL_HEIGHT / Math.max(1e-6, box.max.y - box.min.y);
-  fit.scale.setScalar(scale);
-  template.updateMatrixWorld(true);
-  box.setFromObject(template, true);
-  const c = box.getCenter(new Vector3());
-  fit.position.set(-c.x, -box.min.y, -c.z);
-  template.updateMatrixWorld(true);
-  box.setFromObject(template, true);
-
-  // body coordinates for the coat shader: x −1…1 across, y 0 (feet)…1 (top), z 0 (tail)…1 (nose)
-  {
-    const count = mesh.geometry.attributes.position.count;
-    const body = new Float32Array(count * 3);
-    const hw = Math.max(1e-6, -box.min.x, box.max.x);
-    for (let i = 0; i < count; i++) {
-      mesh.getVertexPosition(i, tmpV).applyMatrix4(mesh.matrixWorld);
-      body[i * 3] = tmpV.x / hw;
-      body[i * 3 + 1] = tmpV.y / box.max.y;
-      body[i * 3 + 2] = (tmpV.z - box.min.z) / (box.max.z - box.min.z);
-    }
-    mesh.geometry.setAttribute('aBody', new BufferAttribute(body, 3));
-  }
-
+  const bones: Bone[] = [];
   model.traverse((o) => {
+    if ((o as Bone).isBone) bones.push(o as Bone);
     const m = o as Mesh;
     if (!m.isMesh) return;
     m.castShadow = m.receiveShadow = true;
     m.frustumCulled = false; // bind-pose bounds don't cover a galloping pose
   });
 
-  // ---------- bones ----------
-  const bones: Bone[] = [];
-  model.traverse((o) => {
-    if ((o as Bone).isBone) bones.push(o as Bone);
-  });
+  // only the fit is shared: each runner still binds its own skeleton and silks
+  const positions = mesh.geometry.attributes.position;
+  const version = JSON.stringify([3, MODELS.camel.bytes, positions.count, CAMEL_HEIGHT, BL_NU, BL_NV, COAT_TUCK]);
+  const fitted = await prebaked('camel/fit', version, async () => fitCamel(template, fit, mesh, bones));
+  fit.scale.setScalar(fitted.scale);
+  fit.position.fromArray(fitted.position);
+  template.updateMatrixWorld(true);
+
+  // body coordinates for the coat shader: x −1…1 across, y 0 (feet)…1 (top), z 0 (tail)…1 (nose)
+  // (the model lies in its rest pose, so its corners need no skinning)
+  const { min, max } = fitted;
+  const body = new Float32Array(positions.count * 3);
+  const hw = Math.max(1e-6, -min[0], max[0]);
+  for (let i = 0; i < positions.count; i++) {
+    tmpV.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
+    body[i * 3] = tmpV.x / hw;
+    body[i * 3 + 1] = tmpV.y / max[1];
+    body[i * 3 + 2] = (tmpV.z - min[2]) / (max[2] - min[2]);
+  }
+  mesh.geometry.setAttribute('aBody', new BufferAttribute(body, 3));
+  mesh.geometry.setAttribute('aCover', new BufferAttribute(fitted.cover, 1));
+  if (simple && lighter) mesh.geometry.setIndex(lighter.geometry.index);
+
+  const { chains, missing } = findChains(template, bones);
+  if (missing.length) console.warn(`[camel] rig bones not found for: ${missing.join(', ')} — those parts won't animate`);
+  const { jockey, halter } = fitted;
+  const vec = (v: number[]) => new Vector3().fromArray(v);
+  return {
+    template,
+    chains,
+    blanket: new BufferGeometryLoader().parse(fitted.blanket),
+    seatU: fitted.seatU,
+    jockey: { ...jockey, local: new Matrix4().fromArray(jockey.local) },
+    halter: { ...halter, boneInv: new Matrix4().fromArray(halter.boneInv), nose: vec(halter.nose), crown: vec(halter.crown) },
+    nose: max[2],
+    length: max[2] - min[2],
+    baseColor: new Color().fromArray(fitted.baseColor),
+    simple,
+  };
+}
+
+function findChains(template: Group, bones: Bone[]) {
   const X = new Vector3(1, 0, 0);
   const Y = new Vector3(0, 1, 0);
   const Z = new Vector3(0, 0, 1);
@@ -195,7 +234,23 @@ export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
   };
   const chains = Object.fromEntries(Object.entries(CHAINS).map(([k, list]) => [k, list.map(info)])) as CamelAsset['chains'];
   const missing = Object.entries(chains).filter(([, l]) => l.some((b) => !b)).map(([k]) => k);
-  if (missing.length) console.warn(`[camel] rig bones not found for: ${missing.join(', ')} — those parts won't animate`);
+  return { chains, missing };
+}
+
+/** Measures the model and fits the saddle blanket, the jockey and the halter to its surface. */
+function fitCamel(template: Group, fit: Group, mesh: SkinnedMesh, bones: Bone[]): CamelFit {
+  // ---------- normalise: height, centre, feet on the ground ----------
+  const box = new Box3().setFromObject(template, true);
+  const scale = CAMEL_HEIGHT / Math.max(1e-6, box.max.y - box.min.y);
+  fit.scale.setScalar(scale);
+  template.updateMatrixWorld(true);
+  box.setFromObject(template, true);
+  const c = box.getCenter(new Vector3());
+  fit.position.set(-c.x, -box.min.y, -c.z);
+  template.updateMatrixWorld(true);
+  box.setFromObject(template, true);
+  const { chains } = findChains(template, bones);
+  const Y = new Vector3(0, 1, 0);
 
   // ---------- surface probes (static copy of the mesh in its rest pose) ----------
   // All tack rays lie in a constant-Z plane. Group the rest-pose triangles into
@@ -258,19 +313,11 @@ export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
   // ---------- saddle blanket draped over the back and hump ----------
   const zFront = shoulder.z - 0.055;
   const zBack = hip.z + 0.035;
-  // Only the rest-pose fit is shared. Each runner still binds its own skeleton and silks.
-  const fit3 = [zFront, zBack, humpY, ...mesh.matrixWorld.elements].map((v) => Math.round(v * 1000) / 1000 + 0);
-  const fitVersion = JSON.stringify([2, MODELS.camel.bytes, mesh.geometry.attributes.position.count, BL_NU, BL_NV, COAT_TUCK, fit3]);
-  const fitted = await prebaked('blanket', fitVersion, async () => {
-    const tri = bodyTriangles(mesh);
-    const geometry = drapeBlanket(hit, widthField(tri, box), zFront, zBack, humpY);
-    coatTuck(mesh, geometry, zFront, zBack);
-    geometry.applyMatrix4(mesh.matrixWorld.clone().invert());
-    transferSkinWeights(geometry, mesh);
-    return { geometry: geometry.toJSON(), cover: mesh.geometry.attributes.aCover.array };
-  });
-  const blanket = new BufferGeometryLoader().parse(fitted.geometry);
-  mesh.geometry.setAttribute('aCover', new BufferAttribute(fitted.cover, 1));
+  const tri = bodyTriangles(mesh);
+  const blanket = drapeBlanket(hit, widthField(tri, box), zFront, zBack, humpY);
+  coatTuck(mesh, blanket, zFront, zBack);
+  blanket.applyMatrix4(mesh.matrixWorld.clone().invert());
+  transferSkinWeights(blanket, mesh);
 
   // ---------- robot jockey: on the saddle just behind the top of the hump ----------
   // the very top of the hump is a narrow ridge of fur, so seat the pad on the average height around it
@@ -320,18 +367,17 @@ export async function prepareCamel(gltf: GLTF): Promise<CamelAsset | null> {
   };
 
   const map = (mesh.material as MeshStandardMaterial).map;
-  const baseColor = averageColor(map?.image) ?? new Color('#c8a27a');
-
   return {
-    template,
-    chains,
-    blanket,
+    scale,
+    position: fit.position.toArray(),
+    min: box.min.toArray(),
+    max: box.max.toArray(),
+    blanket: blanket.toJSON(),
+    cover: mesh.geometry.attributes.aCover.array as Float32Array,
     seatU: (zFront - seatZ) / (zFront - zBack),
-    jockey: { bone: seatBone.name, local: jockeyLocal, top: seatY + 0.75 },
-    halter,
-    nose: box.max.z,
-    length: box.max.z - box.min.z,
-    baseColor,
+    jockey: { bone: seatBone.name, local: jockeyLocal.toArray(), top: seatY + 0.75 },
+    halter: { ...halter, boneInv: halter.boneInv.toArray(), nose: halter.nose.toArray(), crown: halter.crown.toArray() },
+    baseColor: (averageColor(map?.image) ?? new Color('#c8a27a')).toArray(),
   };
 }
 

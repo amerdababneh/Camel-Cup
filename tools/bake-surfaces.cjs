@@ -2,12 +2,14 @@
 // Run from the project root after changing a surface recipe or course dimensions.
 const { chromium } = require('playwright');
 const { mkdir, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 
 async function bake() {
   const { createServer } = await import('vite');
-  const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false } });
+  const server = await createServer({ cacheDir: join(tmpdir(), 'camel-cup-bake'), server: { host: '127.0.0.1', port: 0, strictPort: false } }); // its own cache: a running dev server keeps its
   await server.listen();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: 'chrome' });
   try {
     const page = await browser.newPage();
     await page.route('**/bake.html', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
@@ -23,26 +25,39 @@ async function bake() {
     });
     const dir = 'assets/surfaces';
     await mkdir(dir, { recursive: true });
-    for (const key of await page.evaluate(() => Object.keys(window.tiles))) {
-      const encoded = await page.evaluate(async key => {
+    // relief must keep every value; the colours only their fine grain, which survives at 0.98 and a third of the size
+    const exact = ['relief', 'sandNormal', 'grain'];
+    const keys = await page.evaluate(() => Object.keys(window.tiles));
+    const files = [...keys.map(key => [key, key, 1]), ...keys.filter(key => !exact.includes(key)).map(key => [key + '-low', key, 0.5])]; // Low graphics: half the size
+    for (const [file, key, scale] of files) {
+      const encoded = await page.evaluate(async ([key, scale, exact]) => {
         const image = window.tiles[key];
-        const canvas = document.createElement('canvas');
-        canvas.width = image.width;
-        canvas.height = image.height;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        ctx.putImageData(image, 0, 0);
-        const data = canvas.toDataURL('image/webp', 1);
+        const surface = (w, h) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          return canvas.getContext('2d', { willReadFrequently: true });
+        };
+        const full = surface(image.width, image.height);
+        full.putImageData(image, 0, 0);
+        const ctx = surface(image.width * scale, image.height * scale);
+        const { width, height } = ctx.canvas;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(full.canvas, 0, 0, width, height);
+        const wanted = ctx.getImageData(0, 0, width, height).data;
+        const data = ctx.canvas.toDataURL('image/webp', exact ? 1 : 0.98);
         const check = new Image();
         check.src = data;
         await check.decode();
         ctx.drawImage(check, 0, 0);
-        const decoded = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        if (!image.data.every((v, i) => v === decoded.data[i])) throw Error('Lossy output for ' + key);
+        const got = ctx.getImageData(0, 0, width, height).data;
+        const off = wanted.reduce((sum, v, i) => sum + Math.abs(v - got[i]), 0) / wanted.length;
+        if (off > (exact ? 0 : 1.5)) throw Error(`${key} came out ${off} off`);
         return data.split(',')[1];
-      }, key);
+      }, [key, scale, exact.includes(key)]);
       const bytes = Buffer.from(encoded, 'base64');
-      await writeFile(dir + '/' + key + '.webp', bytes);
-      console.log(key, bytes.length);
+      await writeFile(dir + '/' + file + '.webp', bytes);
+      console.log(file, bytes.length);
     }
     await writeFile(dir + '/version.json', JSON.stringify({ version }) + '\n');
   } finally {

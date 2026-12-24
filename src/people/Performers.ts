@@ -1,7 +1,8 @@
-import { Euler, Group, MathUtils, Matrix4, Quaternion, Vector3, type Bone, type Mesh, type Object3D } from 'three';
+import { Euler, Group, MathUtils, Matrix4, Quaternion, type Sphere, Vector3, type Bone, type Mesh, type MeshStandardMaterial, type Object3D } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { axisInParent, findNode, findSkinnedMesh } from '../assets/skinning';
+import { finish, pictureMaterial } from '../util/painted';
 import type { PersonAsset } from './PeopleAsset';
 
 export type PerformerRole = 'line' | 'solo';
@@ -275,6 +276,11 @@ function prepareRifle(gltf: GLTF, length = 1.15): RifleModel {
     const m = o as Mesh;
     if (!m.isMesh) return;
     m.castShadow = true;
+    const { map } = m.material as MeshStandardMaterial;
+    if (map) {
+      m.material = pictureMaterial(map);
+      finish(m.geometry, [0.55, 0.2, 0]);
+    }
     const pos = m.geometry.attributes.position;
     const step = Math.max(1, Math.floor(pos.count / 4000));
     for (let i = 0; i < pos.count; i += step) pts.push(new Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
@@ -350,12 +356,22 @@ function prepareRifle(gltf: GLTF, length = 1.15): RifleModel {
   return { obj: holder, balance: new Vector3(-gripS * scale, -gripT * scale, 0) };
 }
 
-function makeDancer(person: PersonAsset, rifle: RifleModel | null, s: PerformerSpot): Dancer | null {
+/** The person every dancer is a copy of, the right hand closed around a rifle. */
+function pattern(person: PersonAsset): Group {
   const rig = cloneSkinned(person.template) as Group;
+  curl(rig, 'Right', 1);
+  curl(rig, 'Left', 0.35);
+  return rig;
+}
+
+function makeDancer(person: Group, rifle: RifleModel | null, s: PerformerSpot, bounds: Sphere | null): Dancer | null {
+  const rig = cloneSkinned(person) as Group;
   const mesh = findSkinnedMesh(rig);
   if (!mesh) return null;
   rig.updateMatrixWorld(true);
-  const bone = (re: RegExp) => findNode<Bone>(rig, re);
+  const nodes: Object3D[] = [];
+  rig.traverse((o) => nodes.push(o));
+  const bone = (re: RegExp) => (nodes.find((o) => re.test(o.name)) as Bone | undefined) ?? null;
   const arm = (side: 'Left' | 'Right'): Arm | null => {
     const up = bone(new RegExp(`${side}Arm$`));
     const fore = bone(new RegExp(`${side}ForeArm$`));
@@ -367,7 +383,7 @@ function makeDancer(person: PersonAsset, rifle: RifleModel | null, s: PerformerS
     const up = bone(new RegExp(`${side}UpLeg$`));
     const shin = bone(new RegExp(`${side}Leg$`));
     const foot = bone(new RegExp(`${side}Foot$`));
-    const toe = findNode(rig, new RegExp(`${side}ToeBase$`));
+    const toe = bone(new RegExp(`${side}ToeBase$`));
     if (!up || !shin || !foot || !toe) return null;
     // the rig is not placed yet, so world positions are rig-space ones
     const pos = (o: Object3D) => o.getWorldPosition(new Vector3());
@@ -390,8 +406,6 @@ function makeDancer(person: PersonAsset, rifle: RifleModel | null, s: PerformerS
   const lLeg = leg('Left', 1);
   const rLeg = leg('Right', -1);
   if (!rArm || !lArm || !lLeg || !rLeg) return null;
-  curl(rig, 'Right', 1);
-  curl(rig, 'Left', 0.35);
 
   const hips = joint(bone(/Hips$/), rig);
   const spine = joint(bone(/Spine$/), rig);
@@ -403,8 +417,11 @@ function makeDancer(person: PersonAsset, rifle: RifleModel | null, s: PerformerS
   const chain = chainTo(rig, [rArm.up.parent ?? rArm.up, lArm.up.parent ?? lArm.up, lLeg.up, rLeg.up]);
 
   // bounds of the rest pose, grown to cover raised arms, so off-screen dancers are skipped
-  mesh.computeBoundingSphere();
-  if (mesh.boundingSphere) mesh.boundingSphere.radius += 1.3;
+  if (bounds) mesh.boundingSphere = bounds; // the same for them all
+  else {
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += 1.3;
+  }
   mesh.frustumCulled = true;
   rig.traverse((o) => {
     if ((o as Mesh).isMesh) o.castShadow = o.receiveShadow = true;
@@ -461,11 +478,15 @@ export class Performers {
   private last = -1;
   private frame = 0;
 
-  constructor(person: PersonAsset, rifleGltf: GLTF | null, spots: PerformerSpot[]) {
+  /** `until`: metres at which the troupe stops being drawn. */
+  constructor(person: PersonAsset, rifleGltf: GLTF | null, spots: PerformerSpot[], private readonly until = 260) {
     const rifle = rifleGltf ? prepareRifle(rifleGltf) : null;
+    const dressed = pattern(person);
+    let bounds: Sphere | null = null;
     for (const s of spots) {
-      const d = makeDancer(person, rifle, s);
+      const d = makeDancer(dressed, rifle, s, bounds);
       if (!d) continue;
+      bounds = findSkinnedMesh(d.rig)!.boundingSphere;
       this.group.add(d.rig);
       if (d.rifle) this.group.add(d.rifle);
       this.dancers.push(d);
@@ -492,6 +513,7 @@ export class Performers {
     }
     if (cam) {
       const far = cam.distanceTo(this.centre);
+      this.group.visible = far < this.until;
       if (far > 150) return;
       if (look && far > 12 && _v.subVectors(this.centre, cam).normalize().dot(_a.subVectors(look, cam).normalize()) < 0.2) return;
       if (far > 60 && this.frame++ % 2) return; // small on screen: half rate is plenty

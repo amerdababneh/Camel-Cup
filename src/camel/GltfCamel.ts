@@ -1,22 +1,20 @@
 import {
   Bone,
   Color,
-  DoubleSide,
   Group,
-  Material,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
   SkinnedMesh,
+  Sphere,
   Vector3,
   Vector4,
-  type Texture,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { smoothstep } from '../util/parts';
 import type { BoneInfo, CamelAsset, ChainKey, LegKey } from './CamelAsset';
-import { blanketTexture, buildHalter, buildJockey, type Jockey } from './tack';
+import { dress } from './gear';
 import type { CamelLook, CamelView } from './types';
 
 const TAU = Math.PI * 2;
@@ -64,21 +62,23 @@ interface LegRig {
 const _q = new Quaternion();
 const lerp = (r: number[], t: number) => r[0] + (r[1] - r[0]) * t;
 
-/** One runner's copy of the rigged camel GLB, animated procedurally (the export has no clips). */
 const _v = new Vector3();
+/** Room for a camel at full stretch with its jockey, so one out of the shot is not drawn. Set by hand: measuring the posed skin takes a phone long. */
+const REACH = new Sphere(new Vector3(0, 1.3, 0.1), 2.8);
 /** The hooves sit this far into the soft sand rather than on top of it. */
 const SINK = 0.02;
 
+/** One runner's copy of the rigged camel GLB, animated procedurally (the export has no clips). */
 export class GltfCamel implements CamelView {
   readonly root = new Group();
   readonly nose: number;
-  readonly markerHeight: number;
+  readonly tagHeight: number;
   private readonly model: Object3D;
-  private readonly materials: Material[] = [];
-  private readonly textures: Texture[] = [];
+  private readonly coat: MeshStandardMaterial;
   private readonly legs: LegRig[] = [];
   private readonly chain: Record<'spine' | 'neck' | 'tail', { bone: Bone | null; info: BoneInfo | null }[]>;
-  private readonly jockey: Jockey;
+  private readonly gear: { dispose(): void };
+  private readonly whip: Object3D;
   private phase = Math.random();
   private readonly seed = Math.random() * 100;
   private time = 0;
@@ -92,7 +92,7 @@ export class GltfCamel implements CamelView {
     const s = 0.96 + Math.random() * 0.08;
     this.root.scale.setScalar(s);
     this.nose = asset.nose * s + 0.25; // the neck stretches forward at speed
-    this.markerHeight = asset.jockey.top * s + 0.45;
+    this.tagHeight = asset.jockey.top * s + 0.45;
 
     this.model = cloneSkinned(asset.template);
     this.root.add(this.model);
@@ -108,8 +108,9 @@ export class GltfCamel implements CamelView {
     const skin = mesh! as SkinnedMesh;
     const src = skin.material as MeshStandardMaterial;
     const coatColor = new Color(look.coat);
-    const coat = this.own(
-      new MeshPhysicalMaterial({
+    const coat = (this.coat = asset.simple
+      ? new MeshStandardMaterial({ map: src.map, roughness: 0.86 })
+      : new MeshPhysicalMaterial({
         map: src.map,
         normalMap: src.normalMap,
         roughness: 0.86,
@@ -117,46 +118,14 @@ export class GltfCamel implements CamelView {
         sheen: 0.5,
         sheenRoughness: 0.55,
         sheenColor: coatColor.clone().lerp(new Color('#fff2dc'), 0.6),
-      }),
-    );
+      }));
     coatShader(coat, coatColor, asset.baseColor);
     skin.material = coat;
 
-    // ---- saddle blanket, skinned to the same skeleton
-    const tex = blanketTexture(look.number, look.cloth, look.accent, asset.seatU);
-    this.textures.push(tex);
-    // the blanket hugs the coat within a few millimetres: a depth bias keeps the coat from poking through it
-    const cloth = this.own(
-      new MeshStandardMaterial({ map: tex, roughness: 0.6, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
-    );
-    const blanket = new SkinnedMesh(asset.blanket, cloth);
-    blanket.position.copy(skin.position);
-    blanket.quaternion.copy(skin.quaternion);
-    blanket.scale.copy(skin.scale);
-    blanket.castShadow = blanket.receiveShadow = true;
-    blanket.frustumCulled = false;
-    blanket.renderOrder = 1; // after the coat, so the bias decides ties
-    skin.parent!.add(blanket);
-    blanket.bind(skin.skeleton, skin.bindMatrix);
-
-    // ---- robot jockey on the saddle
-    this.jockey = buildJockey(look.cloth, look.accent);
-    this.jockey.materials.forEach((m) => this.own(m));
-    const seat = bones.get(asset.jockey.bone);
-    if (seat) {
-      asset.jockey.local.decompose(this.jockey.group.position, this.jockey.group.quaternion, this.jockey.group.scale);
-      seat.add(this.jockey.group);
-    }
-
-    // ---- halter on the head bone
-    const head = bones.get(asset.halter.bone);
-    if (head) {
-      const h = asset.halter;
-      const halter = buildHalter(look.accent, h.nose, h.noseR, h.crown, h.crownR);
-      halter.materials.forEach((m) => this.own(m));
-      h.boneInv.decompose(halter.group.position, halter.group.quaternion, halter.group.scale);
-      head.add(halter.group);
-    }
+    // ---- saddle blanket, robot jockey and halter
+    const gear = dress(asset, look, skin, bones);
+    this.whip = gear.whip;
+    this.gear = gear;
 
     // ---- rig
     const legDef: [LegKey, boolean, number, number][] = [
@@ -175,6 +144,12 @@ export class GltfCamel implements CamelView {
 
     // each leg's hoof (the last bone of its chain) and its height at rest, when all four stand on the ground
     this.root.updateMatrixWorld(true);
+    this.model.traverse((o) => {
+      const m = o as SkinnedMesh;
+      if (!m.isSkinnedMesh) return;
+      m.boundingSphere = REACH.clone().applyMatrix4(m.matrixWorld.clone().invert());
+      m.frustumCulled = true;
+    });
     for (const leg of this.legs) {
       const hoof = [...leg.bones].reverse().find((b) => b) ?? null;
       this.hooves.push(hoof);
@@ -215,11 +190,6 @@ export class GltfCamel implements CamelView {
     this.ground = low - 0.025 * moving;
     this.model.position.y -= this.ground + SINK;
     for (const f of this.feet) f.y -= this.ground; // height of each hoof above the sand
-  }
-
-  private own<T extends Material>(m: T): T {
-    this.materials.push(m);
-    return m;
   }
 
   urge() {
@@ -322,15 +292,15 @@ export class GltfCamel implements CamelView {
     const want = effort >= 1 && sp > 2 ? 9 : 0;
     this.whipV += (want - this.whipV) * Math.min(1, dt * 2.5);
     this.whipA += this.whipV * dt;
-    const whip = this.jockey.whip;
+    const { whip } = this;
     if (this.whipV > 1) whip.rotation.x = Math.sin(this.whipA) * 1.4 - 0.4;
     else whip.rotation.x += (-0.5 + 0.08 * Math.sin(this.time * 3 + this.seed) - whip.rotation.x) * Math.min(1, dt * 4);
     return footfalls;
   }
 
   dispose() {
-    this.materials.forEach((m) => m.dispose());
-    this.textures.forEach((t) => t.dispose());
+    this.gear.dispose();
+    this.coat.dispose();
     this.root.removeFromParent();
   }
 }
@@ -340,7 +310,7 @@ export class GltfCamel implements CamelView {
  * adds simple markings that differ per camel: a darker or sun-bleached top line, paler or darker
  * legs, and soft mottled patches. Needs the asset's `aBody` attribute.
  */
-function coatShader(m: MeshPhysicalMaterial, coat: Color, base: Color) {
+function coatShader(m: MeshStandardMaterial, coat: Color, base: Color) {
   const lum = 0.2126 * base.r + 0.7152 * base.g + 0.0722 * base.b;
   const r = Math.random;
   const uniforms = {

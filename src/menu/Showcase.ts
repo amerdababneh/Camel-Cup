@@ -1,4 +1,4 @@
-import { Group, type PerspectiveCamera, Vector3 } from 'three';
+import { Frustum, Group, Matrix4, type PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { TRACK } from '../config';
 import type { CamelLook, CamelView } from '../camel/types';
 import type { CamelDef } from '../race/field';
@@ -18,6 +18,11 @@ const YAW = (3 * Math.PI) / 4;
 const CAM_OFF = new Vector3(-1.2, 2.7, -9.6);
 const LOOK_OFF = new Vector3(-0.3, 1.55, 0);
 
+const shot = new Frustum();
+const toClip = new Matrix4();
+/** Room for a camel and its evening shadow. */
+const reach = new Sphere(new Vector3(), 9);
+
 /**
  * The camel selection stage: every camel of the field standing in a zig-zag up the racing sand,
  * each turned 45°, with the camera gliding along the line to whichever one is selected, and a golden
@@ -29,6 +34,8 @@ export class Showcase {
   readonly focus = new Vector3();
   /** Key light, golden ring and sparkles on the chosen camel. Its light must be added to the scene root. */
   readonly fx = new SelectFx();
+  private field: CamelDef[] = [];
+  /** By place in the field; the ones still to be made are missing. */
   private views: CamelView[] = [];
   private spots: Vector3[] = [];
   private index = 0;
@@ -39,53 +46,52 @@ export class Showcase {
   private readonly wantLook = new Vector3();
   private snapped = false;
   private time = 0;
+  private turn = 0;
 
   constructor(private readonly makeCamel: (look: CamelLook) => CamelView) {
     this.group.visible = false;
     this.group.add(this.fx.group);
   }
 
-  /** Where the line-up's camels stand, for Low quality's blob shadows. */
-  get stands(): readonly Vector3[] {
-    return this.spots;
-  }
-
-  static readonly YAW = YAW;
-
   /** The line-up's camels, for their contact shadows. */
-  get camels(): readonly CamelView[] {
-    return this.views;
-  }
+  camels: CamelView[] = [];
 
-  /** Build the line-up for a new field (disposes the previous camels). */
-  setField(field: CamelDef[]) {
-    for (const v of this.views) {
-      this.group.remove(v.root);
-      v.dispose();
-    }
+  /** Build the line-up for a new field (disposes the previous camels). `first`: only that camel for now, the others come with `fill`. */
+  setField(field: CamelDef[], first?: number) {
+    for (const v of this.camels) v.dispose();
     this.group.clear();
     this.group.add(this.fx.group);
+    this.field = field;
     this.views = [];
-    this.spots = [];
-    field.forEach((d, i) => {
-      // No. 1 furthest up the track; each next one STEP nearer, on the other side of the centre, so the
-      // camel after the selected one stands beside it in the shot
-      const k = i - (field.length - 1) / 2;
-      const p = new Vector3(ORIGIN.x + (i % 2 ? -SIDE : SIDE), ORIGIN.y, ORIGIN.z - k * STEP);
-      const v = this.makeCamel(d.look);
-      v.root.position.copy(p);
-      v.root.rotation.y = YAW;
-      this.group.add(v.root);
-      this.views.push(v);
-      this.spots.push(p);
-    });
+    this.camels = [];
+    // No. 1 furthest up the track; each next one STEP nearer, on the other side of the centre, so the
+    // camel after the selected one stands beside it in the shot
+    this.spots = field.map((_, i) => new Vector3(ORIGIN.x + (i % 2 ? -SIDE : SIDE), ORIGIN.y, ORIGIN.z - (i - (field.length - 1) / 2) * STEP));
     this.snapped = false;
+    if (first !== undefined) this.make(first);
+    else while (this.fill());
+  }
+
+  /** Makes the next camel missing from the line-up. False when they all stand there. */
+  fill(): boolean {
+    const i = this.field.findIndex((_, k) => !this.views[k]);
+    if (i >= 0) this.make(i);
+    return i >= 0;
+  }
+
+  private make(i: number) {
+    const v = this.makeCamel(this.field[i].look);
+    v.root.position.copy(this.spots[i]);
+    v.root.rotation.y = YAW;
+    this.group.add(v.root);
+    this.views[i] = v;
+    this.camels.push(v);
   }
 
   /** Select a camel; the camera glides there over the next second. */
   select(i: number, snap = false) {
     const prev = this.index;
-    this.index = Math.max(0, Math.min(this.views.length - 1, i));
+    this.index = Math.max(0, Math.min(this.field.length - 1, i));
     if (snap) this.snapped = false;
     if (this.index !== prev) this.fx.changed();
   }
@@ -99,7 +105,7 @@ export class Showcase {
   /** Idle animation, the camera move and the chosen camel's shine. Call only while the selection screen is up. */
   update(dt: number, camera: PerspectiveCamera, heightPx: number) {
     this.time += dt;
-    for (const v of this.views) v.update(dt, 0, 0);
+    this.turn++;
     const p = this.spots[this.index];
     if (!p) return;
     // a slow breathing drift so the shot never freezes
@@ -130,6 +136,15 @@ export class Showcase {
     }
     camera.lookAt(this.look);
     camera.updateMatrixWorld();
+    // the camels out of the shot (their shadows too) are left out, and those further off breathe at a third of the rate
+    shot.setFromProjectionMatrix(toClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.views.forEach((v, i) => {
+      reach.center.copy(this.spots[i]);
+      v.root.visible = shot.intersectsSphere(reach);
+      if (!v.root.visible) return;
+      const near = Math.abs(i - this.index) < 2;
+      if (near || (this.turn + i) % 3 === 0) v.update(near ? dt : dt * 3, 0, 0);
+    });
     this.focus.copy(p);
     this.fx.update(dt, this.views[this.index], camera, heightPx);
   }

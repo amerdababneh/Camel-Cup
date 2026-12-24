@@ -1,6 +1,5 @@
 node_modules/
 dist/
-public/decoders/
 *.local
 .env*
 .claude/settings.local.json

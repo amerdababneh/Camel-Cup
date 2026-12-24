@@ -1,4 +1,3 @@
-import { tiledInstances, type TileItem } from '../util/tiles';
 import {
   Box3,
   BufferGeometry,
@@ -6,7 +5,6 @@ import {
   CylinderGeometry,
   DoubleSide,
   IcosahedronGeometry,
-  InstancedMesh,
   Material,
   Matrix4,
   Mesh,
@@ -16,19 +14,23 @@ import {
   Vector3,
 } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURSE, LEFT_ROAD, RIGHT_ROAD, VENUE } from '../config';
+import { InstanceField, shadowOnly, type FieldItem, type FieldLevel } from '../util/InstanceField';
+import { paint, paintedMaterial } from '../util/painted';
+import { mtx } from '../util/parts';
 import { duneHeight } from './terrain';
 import { STAND } from './venue';
 
 const tmp = new Vector3();
 const tq = new Quaternion();
 const ts = new Vector3();
-const tm = new Matrix4();
 const tc = new Color();
 
 export interface PlantKind {
   name: string;
-  parts: { geometry: BufferGeometry; material: MeshStandardMaterial }[];
+  /** The meshes of the model itself, then of its simpler versions for the distance. */
+  levels: { geometry: BufferGeometry; material: MeshStandardMaterial }[][];
 }
 
 export interface FoliageOptions {
@@ -56,19 +58,24 @@ export function plantKinds(gltf: GLTF, opts: FoliageOptions): PlantKind[] {
   const objects = top.children.length ? top.children : [top];
   const kinds: PlantKind[] = [];
   for (const obj of objects) {
-    const meshes: Mesh[] = [];
-    obj.traverse((o) => {
-      const m = o as Mesh;
-      if (m.isMesh && !(opts.skip && opts.skip.test(m.name))) meshes.push(m);
+    if (obj.userData.level) continue; // a simpler version of another one (tools/shrink-models.mjs)
+    const versions = [obj, ...objects.filter((o) => o.userData.level && o.userData.of === obj.userData.name)];
+    const meshes = versions.map((v) => {
+      const list: Mesh[] = [];
+      v.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh && !(opts.skip && opts.skip.test(m.name))) list.push(m);
+      });
+      return list;
     });
-    if (!meshes.length) continue;
+    if (!meshes[0].length) continue;
     const box = new Box3();
-    for (const m of meshes) box.expandByObject(m, true);
+    for (const m of meshes[0]) box.expandByObject(m, true);
     const h = Math.max(1e-6, box.max.y - box.min.y);
     const centre = box.getCenter(new Vector3());
     const norm = new Matrix4().makeScale(1 / h, 1 / h, 1 / h).multiply(new Matrix4().makeTranslation(-centre.x, -box.min.y, -centre.z));
     const mats = new Map<Material, MeshStandardMaterial>(); // per kind: each gets its own shader tweaks
-    const parts = meshes.map((m) => {
+    const levels = meshes.map((list) => list.map((m) => {
       const g = m.geometry.clone().applyMatrix4(norm.clone().multiply(m.matrixWorld));
       const src = (Array.isArray(m.material) ? m.material[0] : m.material) as MeshStandardMaterial;
       let mat = mats.get(src);
@@ -87,8 +94,8 @@ export function plantKinds(gltf: GLTF, opts: FoliageOptions): PlantKind[] {
         mats.set(src, mat);
       }
       return { geometry: g, material: mat };
-    });
-    kinds.push({ name: obj.name, parts });
+    }));
+    kinds.push({ name: obj.name, levels });
   }
   return kinds;
 }
@@ -97,7 +104,9 @@ export function plantKinds(gltf: GLTF, opts: FoliageOptions): PlantKind[] {
 function foliage(mat: MeshStandardMaterial, time: { value: number }, amount: number, dry: number) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+    sh.uniforms.uSway = { value: amount };
+    sh.uniforms.uDry = { value: dry };
+    sh.vertexShader = 'uniform float uTime;\nuniform float uSway;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -105,29 +114,43 @@ function foliage(mat: MeshStandardMaterial, time: { value: number }, amount: num
       #else
         float swPh = 0.0;
       #endif
-      float swK = position.y * position.y * ${amount.toFixed(3)};
+      float swK = position.y * position.y * uSway;
       transformed.x += (sin(uTime * 1.3 + swPh) + 0.4 * sin(uTime * 3.1 + swPh * 2.0)) * swK;
       transformed.z += cos(uTime * 1.1 + swPh) * swK * 0.6;`,
     );
-    if (dry > 0)
-      sh.fragmentShader = sh.fragmentShader.replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        float dryL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dryL * 1.12, dryL * 1.02, dryL * 0.72), ${dry.toFixed(2)});`,
-      );
+    sh.fragmentShader = 'uniform float uDry;\n' + sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      float dryL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dryL * 1.12, dryL * 1.02, dryL * 0.72), uDry);`,
+    );
   };
-  mat.customProgramCacheKey = () => `foliage-${amount}-${dry}`;
+  mat.customProgramCacheKey = () => 'foliage';
 }
 
-function instanced(kind: PlantKind, spots: { x: number; y: number; z: number; s: number; tint?: Color }[], shadows: boolean, tile = 120): Object3D[] {
-  // one transform per plant, shared by all of the model's parts
-  const items: TileItem[] = spots.map((sp) => {
-    tq.setFromAxisAngle(tmp.set(0, 1, 0), Math.random() * Math.PI * 2);
-    const matrix = new Matrix4().compose(tmp.set(sp.x, sp.y, sp.z), tq, ts.set(sp.s * (0.85 + Math.random() * 0.3), sp.s, sp.s * (0.85 + Math.random() * 0.3)));
-    return { matrix, color: sp.tint };
-  });
-  return kind.parts.flatMap((p) => tiledInstances(p.geometry, p.material, items, tile, shadows));
+interface Spot {
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  tint?: Color;
+}
+
+const placed = (spots: Spot[]): FieldItem[] => spots.map((sp) => {
+  tq.setFromAxisAngle(tmp.set(0, 1, 0), Math.random() * Math.PI * 2);
+  const matrix = new Matrix4().compose(tmp.set(sp.x, sp.y, sp.z), tq, ts.set(sp.s * (0.85 + Math.random() * 0.3), sp.s, sp.s * (0.85 + Math.random() * 0.3)));
+  return { matrix, color: sp.tint };
+});
+
+/** Plants of one kind; `until`: the distance each version of the model is drawn to. */
+function field(kind: PlantKind, items: FieldItem[], until: number[]): InstanceField {
+  const levels: FieldLevel[] = kind.levels.slice(0, until.length).map((parts, i, all) => ({ parts, until: i === all.length - 1 ? until[until.length - 1] : until[i] }));
+  let radius = 0;
+  for (const { geometry } of kind.levels[0]) {
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getY(i), p.getZ(i)));
+  }
+  return new InstanceField(items, levels, radius);
 }
 
 /** Random spots away from the course, roads, stands, car park and screen. */
@@ -153,11 +176,15 @@ export interface VegetationAssets {
 }
 
 export interface Vegetation {
-  objects: Object3D[];
+  /** Drawn by distance: update them every frame. */
+  fields: InstanceField[];
+  /** Stand-ins that cast the plants' baked shadows. */
+  shadows: Object3D[];
   time: { value: number };
 }
 
-export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, number, number][], density: number): Vegetation {
+/** `density`: share of the plants. `view`: metres shrubs are drawn to (see QUALITY). */
+export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, number, number][], density: number, view: number): Vegetation {
   const time = { value: 0 };
   const palm = assets.palm ? plantKinds(assets.palm, { time, sway: 0.028, skip: /shadow/i })[0] ?? null : null;
   const bushKinds = assets.bushes ? plantKinds(assets.bushes, { time, sway: 0.05, dry: 0.55 }) : [];
@@ -166,7 +193,8 @@ export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, 
     ...bushKinds.filter((k) => k.name === 'Bush'),
   ];
   const garden = assets.bushes ? plantKinds(assets.bushes, { time, sway: 0.03, dry: 0.3 }).filter((k) => k.name !== 'Bush') : [];
-  const objects: Object3D[] = [];
+  const fields: InstanceField[] = [];
+  const shadows: Object3D[] = [];
   const Z0 = COURSE.zMin;
   const Z1 = COURSE.zMax;
 
@@ -205,12 +233,11 @@ export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, 
       rowSpots.push({ x, y: duneHeight(x, zr) - 0.2, z: zr, s: 8 + Math.random() * 3 });
     }
   }
-  if (palm) {
-    objects.push(...instanced(palm, palmSpots, true));
-    objects.push(...instanced(palm, rowSpots, false, 400));
-  } else {
-    objects.push(...fallbackPalms([...palmSpots, ...rowSpots]));
-  }
+  const palms = palm ?? fallbackPalm();
+  const grove = placed(palmSpots);
+  fields.push(field(palms, [...grove, ...placed(rowSpots)], [view * 0.18, view * 0.6, 1600]));
+  // a shadow a few metres long at a third of a metre a texel: a simple version will do
+  shadows.push(...shadowOnly(grove, palms.levels[Math.min(1, palms.levels.length - 1)].map(({ geometry }) => geometry), true));
 
   // ---------------- desert scrub: GLB bushes tinted dusty sage, per-instance colour variety
   const scrubN = Math.round(420 * density);
@@ -224,8 +251,7 @@ export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, 
   if (scrub.length) {
     const per = scrub.map(() => [] as typeof scrubSpots);
     scrubSpots.forEach((s, i) => per[i % per.length].push(s));
-    // scattered over a kilometre: as one instanced mesh it can't be culled, so it stays out of the shadow pass
-    scrub.forEach((k, i) => objects.push(...instanced(k, per[i], false, 400)));
+    scrub.forEach((k, i) => fields.push(field(k, placed(per[i]), [view]))); // out on the plain: no shadows
   }
 
   // ---------------- landscaped beds at the venue: flowering bushes in planters and by the majlis
@@ -233,51 +259,50 @@ export function buildVegetation(assets: VegetationAssets, gardenSpots: [number, 
   const { z: mz, width: mw } = VENUE.majlis;
   for (let z = mz - 3; z <= mz + mw + 3; z += 2.2) beds.push([VENUE.standX - 1.6, 0, z]);
   if (garden.length) {
-    const per = garden.map(() => [] as { x: number; y: number; z: number; s: number }[]);
+    const per = garden.map(() => [] as Spot[]);
     beds.forEach(([x, y, z], i) => per[i % per.length].push({ x, y, z, s: 0.9 + Math.random() * 0.5 }));
-    garden.forEach((k, i) => objects.push(...instanced(k, per[i], true)));
+    const mound = new IcosahedronGeometry(0.5, 1).translate(0, 0.45, 0);
+    garden.forEach((k, i) => {
+      const items = placed(per[i]);
+      fields.push(field(k, items, [Math.min(view, 320)]));
+      shadows.push(...shadowOnly(items, [mound]));
+    });
   }
 
   // ---------------- acacias (procedural): flat-topped umbrella trees on the plain
-  objects.push(...acacias(Math.round(55 * density)));
-  return { objects, time };
+  fields.push(acacias(Math.round(55 * density)));
+  return { fields, shadows, time };
 }
 
-function acacias(n: number): Object3D[] {
-  const spots = scatter(n, 75, 900, COURSE.zMin - 400, COURSE.zMax + 1200);
+function acacias(n: number): InstanceField {
   const greens = ['#5f6436', '#6e7240', '#55602f', '#74703f'];
-  const trunkItems: TileItem[] = [];
-  const topItems: TileItem[] = [];
-  spots.forEach(([x, z]) => {
-    const y0 = duneHeight(x, z);
+  // one tree, a metre tall and a metre in radius: the instance's colour is the crown's, so the trunk's is given relative to it
+  const crown = new IcosahedronGeometry(1, 1);
+  crown.computeVertexNormals(); // its corners aren't shared: flat faces
+  const trunkOf = new Color('#5b4331');
+  const mean = new Color('#65663a');
+  trunkOf.setRGB(trunkOf.r / mean.r, trunkOf.g / mean.g, trunkOf.b / mean.b);
+  const tree = mergeGeometries([
+    paint(new CylinderGeometry(0.05, 0.08, 1, 6), mtx(0, 0.5, 0), trunkOf, [0.9, 0, 0]),
+    paint(crown, mtx(0, 1.1, 0, 0, 0, 0, 1, 0.24, 1), new Color('#ffffff'), [0.9, 0, 0]),
+  ])!;
+  const items = scatter(n, 75, 900, COURSE.zMin - 400, COURSE.zMax + 1200).map(([x, z]): FieldItem => {
     const h = 2 + Math.random() * 1.8;
     const r = 1.8 + Math.random() * 1.8;
-    tq.identity();
-    trunkItems.push({ matrix: new Matrix4().compose(tmp.set(x, y0 + h / 2, z), tq, ts.set(1, h, 1)) });
     tq.setFromAxisAngle(tmp.set(0, 1, 0), Math.random() * 6);
-    topItems.push({
-      matrix: new Matrix4().compose(tmp.set(x, y0 + h + r * 0.15, z), tq, ts.set(r, r * 0.3, r * (0.8 + Math.random() * 0.3))),
+    return {
+      matrix: new Matrix4().compose(tmp.set(x, duneHeight(x, z), z), tq, ts.set(r, h, r * (0.8 + Math.random() * 0.3))),
       color: new Color(greens[(Math.random() * greens.length) | 0]),
-    });
+    };
   });
-  // far out on the plain: tiled for culling, kept out of the shadow pass
-  return [
-    ...tiledInstances(new CylinderGeometry(0.12, 0.2, 1, 6), new MeshStandardMaterial({ color: '#5b4331', roughness: 0.9 }), trunkItems, 450),
-    ...tiledInstances(new IcosahedronGeometry(1, 1), new MeshStandardMaterial({ roughness: 0.9, flatShading: true }), topItems, 450),
-  ];
+  return new InstanceField(items, [{ parts: [{ geometry: tree, material: paintedMaterial() }], until: 1200 }], 1.6);
 }
 
 /** Used only if the palm GLB is missing. */
-function fallbackPalms(spots: { x: number; y: number; z: number; s: number }[]): Object3D[] {
-  const trunks = new InstancedMesh(new CylinderGeometry(0.2, 0.3, 1, 8), new MeshStandardMaterial({ color: '#6d5238', roughness: 0.95 }), spots.length);
-  const crowns = new InstancedMesh(new IcosahedronGeometry(1, 1), new MeshStandardMaterial({ color: '#56702f', roughness: 0.85, flatShading: true }), spots.length);
-  spots.forEach((s, i) => {
-    tq.identity();
-    tm.compose(tmp.set(s.x, s.y + s.s / 2, s.z), tq, ts.set(1, s.s, 1));
-    trunks.setMatrixAt(i, tm);
-    tm.compose(tmp.set(s.x, s.y + s.s, s.z), tq, ts.set(2.6, 1.2, 2.6));
-    crowns.setMatrixAt(i, tm);
-  });
-  trunks.castShadow = crowns.castShadow = true;
-  return [trunks, crowns];
+function fallbackPalm(): PlantKind {
+  const geometry = mergeGeometries([
+    paint(new CylinderGeometry(0.02, 0.03, 1, 8), mtx(0, 0.5, 0), new Color('#6d5238'), [0.95, 0, 0]),
+    paint(new IcosahedronGeometry(1, 1), mtx(0, 1, 0, 0, 0, 0, 0.28, 0.13, 0.28), new Color('#56702f'), [0.85, 0, 0]),
+  ])!;
+  return { name: 'palm', levels: [[{ geometry, material: paintedMaterial() }]] };
 }

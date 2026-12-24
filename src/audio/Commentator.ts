@@ -33,7 +33,7 @@ const RATE = 22050;
  * come in at the caller's next breath rather than mid-word. Without recordings it stays silent.
  */
 export class Commentator {
-  private takes: Promise<Set<string>>;
+  private takes: Promise<Set<string>> | null = null;
   private wanted = new Set<string>();
   private readonly phrases = new Map<string, Phrase>();
   private readonly loading = new Set<string>();
@@ -44,19 +44,23 @@ export class Commentator {
   private endsAt = 0;
   private speaker: AudioNode | null = null;
 
-  constructor(private readonly audio: CamelAudio) {
-    this.takes = fetch(`${AUDIO_BASE}manifest.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<AudioManifest>) : null))
-      .then((m) => new Set(m?.chant ?? []))
-      .catch(() => new Set<string>());
-  }
+  constructor(private readonly audio: CamelAudio) {}
 
-  /** The takes this race needs. They load in the background, and the names of the last field are let go. */
+  /** The takes this race needs, the first ones first. They load in the background, and the names of the last field are let go. */
   load(takes: string[]) {
     this.wanted = new Set(takes);
     for (const id of this.phrases.keys()) if (!takes.some((t) => id.startsWith(`${t}_`))) this.phrases.delete(id);
+    this.takes ??= fetch(`${AUDIO_BASE}manifest.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<AudioManifest>) : null))
+      .then((m) => new Set(m?.chant ?? []))
+      .catch(() => new Set<string>());
     void this.takes.then((recorded) => {
-      for (const t of takes) if (recorded.has(t)) void this.loadTake(t);
+      const left = takes.filter((t) => recorded.has(t));
+      const lane = async () => {
+        for (let t = left.shift(); t; t = left.shift()) if (this.wanted.has(t)) await this.loadTake(t);
+      };
+      void lane();
+      void lane();
     });
   }
 
@@ -93,7 +97,7 @@ export class Commentator {
   /** Ask for a phrase, or several in a row. Any that aren't there are skipped. */
   say(ids: string | (string | null)[] | null, priority: Priority) {
     const list = [ids].flat().filter((id): id is string => !!id && this.phrases.has(id));
-    if (!this.audio.context || !list.length) return;
+    if (!this.audio.context || this.audio.away || !list.length) return;
     if (priority >= 3) {
       this.queue = this.queue.filter((q) => q.priority >= priority - 1); // small talk makes way
       if (this.playing && this.playing.priority < priority) this.breakOff(priority);
@@ -115,7 +119,7 @@ export class Commentator {
   /** Every frame. `next` is asked for something to say whenever nothing is waiting, which keeps the chant going. */
   update(next?: () => string | null) {
     const now = this.now;
-    if (!this.audio.context || now < this.endsAt + BREATH) return;
+    if (!this.audio.context || this.audio.away || now < this.endsAt + BREATH) return;
     this.playing = null;
     this.queue = this.queue.filter((q) => now - q.at < (q.priority >= 2 ? MAX_AGE_IMPORTANT : MAX_AGE));
     while (this.queue.length) {

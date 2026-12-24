@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   CanvasTexture,
+  Color,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
@@ -8,7 +9,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
   Path,
@@ -21,6 +21,7 @@ import {
 import { GAME_TITLE, GAME_TITLE_AR, LEFT_ROAD, VENUE } from '../config';
 import type { PerformerSpot } from '../people/Performers';
 import type { CrowdSpot } from '../people/Crowd';
+import { finish, pictureMaterial } from '../util/painted';
 import { STONE, TRIM, merlons, stoneWall } from './course';
 
 const tmp = new Vector3();
@@ -39,8 +40,8 @@ export interface Venue {
   standing: CrowdSpot[];
   /** Flags and pennants wave with this uniform. */
   wind: { value: number };
-  /** Big screen face; its material map is swapped for the live feed. */
-  screen: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  /** Big screen face, showing the idle picture; the live feed puts its own material on it. */
+  screen: Mesh;
 }
 
 /** Pointed (Islamic) arch outline as a hole path. */
@@ -114,6 +115,7 @@ export function buildVenue(density: number): Venue {
   const colMat = new MeshStandardMaterial({ color: '#ebe2d0', roughness: 0.6 });
   const benchMat = new MeshStandardMaterial({ color: '#8a2a2a', roughness: 0.55 });
   const benchGeo = new BoxGeometry(0.4, 0.07, 1);
+  const glassMat = new MeshStandardMaterial({ color: '#9fb4bf', roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.35 });
   const benchList: Matrix4[] = [];
   for (const [za, zb] of VENUE.stands) {
     const len = zb - za;
@@ -137,7 +139,7 @@ export function buildVenue(density: number): Venue {
     // front wall cap and railing
     const cap = new Mesh(new BoxGeometry(0.4, 0.12, len), TRIM);
     cap.position.set(x0 + 0.1, wall + 0.06, za + len / 2);
-    const glass = new Mesh(new BoxGeometry(0.04, 0.9, len), new MeshStandardMaterial({ color: '#9fb4bf', roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.35 }));
+    const glass = new Mesh(new BoxGeometry(0.04, 0.9, len), glassMat);
     glass.position.set(x0 + 0.05, wall + 0.55, za + len / 2);
     root.add(stand, back, roof, fascia, band, cap, glass);
     root.add(merlons(new Vector3(x0 - 2.6, roofY + 0.25, za), new Vector3(x0 - 2.6, roofY + 0.25, zb), 0.9, 0.36));
@@ -190,7 +192,8 @@ export function buildVenue(density: number): Venue {
   shell.position.set(x0 + 0.6 + 6, (mh - 0.2) / 2, mz + mw / 2);
   shell.castShadow = shell.receiveShadow = true;
   // warm interior light glimpsed through the arches
-  const glow = new Mesh(new PlaneGeometry(mw - 1, mh - 1.5).rotateY(-Math.PI / 2), new MeshBasicMaterial({ color: '#6b4a2a' }));
+  const dim = new Color('#6b4a2a').multiplyScalar(0.2);
+  const glow = new Mesh(new PlaneGeometry(mw - 1, mh - 1.5).rotateY(-Math.PI / 2), new MeshStandardMaterial({ color: dim, emissive: dim, emissiveIntensity: 5, roughness: 1 }));
   glow.position.set(x0 + 3.5, mh / 2, mz + mw / 2);
   const capM = new Mesh(new BoxGeometry(13, 0.35, mw + 0.6), TRIM);
   capM.position.set(x0 + 6.3, mh + 0.1, mz + mw / 2);
@@ -229,7 +232,7 @@ export function buildVenue(density: number): Venue {
   const frame = new Mesh(new BoxGeometry(sc.width + 0.6, sc.height + 0.6, 0.5), frameMat);
   frame.position.set(0, sc.base + sc.height / 2, -0.28);
   frame.castShadow = true;
-  const screen = new Mesh(new PlaneGeometry(sc.width, sc.height), new MeshBasicMaterial({ map: screenCard(), toneMapped: false }));
+  const screen = new Mesh(finish(new PlaneGeometry(sc.width, sc.height), [1, 1, 0.5]), pictureMaterial(screenCard()));
   screen.position.set(0, sc.base + sc.height / 2, 0.0);
   const legs: Mesh[] = [-sc.width * 0.3, sc.width * 0.3].map((lx) => {
     const l = new Mesh(new BoxGeometry(0.5, sc.base + 1, 0.5), frameMat);
@@ -301,16 +304,13 @@ function screenCard(): CanvasTexture {
   return t;
 }
 
-/** Razfa troupe on the apron in front of the majlis: two staggered lines facing the course, two soloists in front. */
+/** Razfa troupe on the apron in front of the majlis: a line facing the course, two soloists in front. */
 export function performerSpots(): PerformerSpot[] {
   const { z: mz, width: mw } = VENUE.majlis;
   const cz = mz + mw / 2;
   const fence = LEFT_ROAD.outer + 1.0;
   const out: PerformerSpot[] = [];
-  for (let row = 0; row < 2; row++) {
-    const n = 6 - row;
-    for (let i = 0; i < n; i++) out.push({ x: fence + 3.0 + row * 1.15, z: cz + (i - (n - 1) / 2) * 1.05, yaw: -Math.PI / 2, row, role: 'line' });
-  }
+  for (let i = 0; i < 6; i++) out.push({ x: fence + 3.0, z: cz + (i - 2.5) * 1.05, yaw: -Math.PI / 2, row: 0, role: 'line' });
   // soloists, turned a little outward, toss in turn
   for (let k = 0; k < 2; k++) out.push({ x: fence + 1.6, z: cz + (k ? 2 : -2), yaw: -Math.PI / 2 + (k ? 0.2 : -0.2), row: k, role: 'solo' });
   return out;

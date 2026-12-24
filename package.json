@@ -9,8 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "audio": "node tools/make-audio.mjs",
-    "chant": "node tools/make-chant.mjs",
-    "postinstall": "node scripts/copy-decoders.mjs"
+    "chant": "node tools/make-chant.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.4",
@@ -19,6 +18,8 @@
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "meshoptimizer": "^1.1.1",
+    "peer": "^1.0.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
   }

@@ -1,6 +1,7 @@
-import type { Terrain } from './surfaces';
+import { Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { heightField } from '../util/heightField';
 import { fbm3, ridged3 } from '../util/noise';
-import { BufferAttribute, BufferGeometry, Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import type { Land } from './surfaces';
 
 /**
  * Far mountain ranges around the course: long ridgelines with peaks and saddles, gullied flanks, level sandstone
@@ -20,19 +21,22 @@ function rng(seed: number) {
   };
 }
 
+/** The grid of a range: along it and across. */
+const lines = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n - 0.5);
+const grid = (simple: boolean) => ({ along: lines(simple ? 48 : 96), across: lines(simple ? 17 : 34) });
+
 /**
  * A unit mountain range (footprint 1 × 1, height up to 1): a ridgeline that wanders along its length with peaks
  * and saddles on it, slopes falling away on both sides, gullies cut down the flanks and tapered ends.
  */
-function range(seed: number, nx = 96, nz = 34) {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const idx: number[] = [];
+function range(seed: number, simple: boolean) {
+  const { along, across: rows } = grid(simple);
+  const height = new Float32Array(along.length * rows.length);
+  const shade = new Float32Array(height.length);
   const { abs, max, pow, sin } = Math;
-  for (let j = 0; j <= nz; j++) {
-    const v = j / nz - 0.5;
-    for (let i = 0; i <= nx; i++) {
-      const u = i / nx - 0.5;
+  let k = 0;
+  for (const v of rows) {
+    for (const u of along) {
       const ridge = 0.13 * sin(u * 4.1 + seed) + 0.05 * sin(u * 11 + seed * 2.3);
       const across = max(0, 1 - abs(v - ridge) / 0.5);
       const ends = smooth(0.5, 0.26 + 0.08 * sin(seed * 3.7 + v * 5), abs(u));
@@ -41,23 +45,15 @@ function range(seed: number, nx = 96, nz = 34) {
       let h = pow(across, 1.25) * ends * peaks;
       h *= 1 - 0.18 * gully * smooth(0.05, 0.6, h); // ravines down the flanks
       h += 0.035 * fbm3(u * 22 + seed, v * 22, seed, 3) * across * ends;
-      pos.push(u, max(0, h), v);
-      const c = 0.68 + 0.28 * h + 0.1 * (fbm3(u * 9, v * 9, seed + 4, 2) - 0.5);
-      col.push(c, c, c);
-      if (i && j) {
-        const a0 = j * (nx + 1) + i;
-        const b0 = a0 - 1;
-        const c0 = a0 - nx - 1;
-        const d0 = c0 - 1;
-        idx.push(d0, b0, a0, d0, a0, c0);
-      }
+      height[k] = max(0, h);
+      shade[k++] = 0.68 + 0.28 * h + 0.1 * (fbm3(u * 9, v * 9, seed + 4, 2) - 0.5);
     }
   }
-  return { pos: new Float32Array(pos), col: new Float32Array(col), idx: new Uint16Array(idx) };
+  return { height, shade };
 }
 
-export function rangeModels() {
-  return [1.3, 4.7, 8.1, 12.9, 17.3].map(seed => range(seed));
+export function rangeModels(simple: boolean) {
+  return [1.3, 4.7, 8.1, 12.9, 17.3].map(seed => range(seed, simple));
 }
 
 function smooth(e0: number, e1: number, x: number) {
@@ -102,17 +98,12 @@ function sandstone(): MeshStandardMaterial {
   return mat;
 }
 
-/** Instanced ranges beside the course and past both ends. `count` scales with the quality tier. */
-export function farRanges(models: Terrain['ranges'], count = 1): InstancedMesh[] {
+/** Instanced ranges beside the course and past both ends. `simple`: fewer and coarser, for slow phones. */
+export function farRanges({ ranges }: Land, simple: boolean): InstancedMesh[] {
+  const count = simple ? 0.6 : 1;
   const rand = rng(392);
-  const geos = models.map(({ pos, col, idx }) => {
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(pos, 3));
-    geo.setAttribute('color', new BufferAttribute(col, 3));
-    geo.setIndex(new BufferAttribute(idx, 1));
-    geo.computeVertexNormals();
-    return geo;
-  });
+  const { along, across } = grid(simple);
+  const geos = ranges.map(({ height, shade }) => heightField(along, across, height, (k, out, at) => out.fill(shade[k], at, at + 3)));
   const mat = sandstone();
   const tints = ['#c98a5c', '#b9774e', '#d39a6a', '#a86a47', '#c4835a'];
   type P = { x: number; z: number; len: number; dep: number; h: number; yaw: number; tint: string };

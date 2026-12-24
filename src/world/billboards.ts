@@ -3,7 +3,7 @@
  * angled toward the oncoming field so the chase camera reads them. Each ad keeps its own aspect ratio;
  * two instanced meshes per ad (steel frame and lit face), so the whole line costs four draw calls.
  */
-import { BoxGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, TextureLoader, Vector3, type Object3D } from 'three';
+import { BoxGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Path, PlaneGeometry, Quaternion, Shape, ShapeGeometry, SRGBColorSpace, TextureLoader, Vector2, Vector3, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURSE, LEFT_ROAD, RIGHT_ROAD, VENUE } from '../config';
 
@@ -16,16 +16,32 @@ const H = 4.2;
 const BOTTOM = 3.0;
 const TURN = 0.55;
 const STEP = 90;
+/** The steel edge around the face. */
+const RIM = 0.175;
 
+const corners = (x: number, y: number) => [[-x, -y], [x, -y], [x, y], [-x, y]].map(([a, b]) => new Vector2(a, b));
+
+/**
+ * The steel panel with its edge around the face, the legs and the catwalk. Nothing of it lies behind the face:
+ * from far down the course the camera can't tell surfaces centimetres apart, and they would flicker through each other.
+ */
 function frameGeometry(w: number) {
   const box = (sx: number, sy: number, sz: number, x: number, y: number, z: number) => new BoxGeometry(sx, sy, sz).translate(x, y, z);
+  /** Without its front: the fifth of a box's six sides. */
+  const open = (g: BoxGeometry) => g.setIndex([...g.index!.array].filter((_, i) => i < 24 || i >= 30));
+  const edge = new Shape(corners(w / 2 + RIM, H / 2 + RIM));
+  edge.holes.push(new Path(corners(w / 2, H / 2)));
   const parts = [
-    box(w + 0.35, H + 0.35, 0.22, 0, BOTTOM + H / 2, -0.13), // backing frame
+    new ShapeGeometry(edge).translate(0, BOTTOM + H / 2, 0),
+    open(box(w + 2 * RIM, H + 2 * RIM, 0.22, 0, BOTTOM + H / 2, -0.11)), // panel
     box(w * 0.9, 0.08, 0.7, 0, BOTTOM - 0.25, 0.15), // catwalk
   ];
+  const foot = BOTTOM - RIM;
+  const top = BOTTOM + H * 0.6;
   for (const x of [-w * 0.3, w * 0.3]) {
-    parts.push(box(0.32, BOTTOM + H * 0.6, 0.32, x, (BOTTOM + H * 0.6) / 2, -0.32)); // legs
-    parts.push(box(0.12, 0.12, 0.6, x, BOTTOM + H * 0.5, -0.5)); // brace
+    parts.push(box(0.32, foot, 0.32, x, foot / 2, -0.32)); // legs
+    parts.push(open(box(0.32, top - foot, 0.32, x, (top + foot) / 2, -0.32)));
+    parts.push(open(box(0.12, 0.12, 0.6, x, BOTTOM + H * 0.5, -0.5))); // brace
   }
   return mergeGeometries(parts)!;
 }
@@ -58,7 +74,7 @@ export function billboards(): Object3D[] {
     tex.anisotropy = 8;
     // lit from inside a little, so the ad reads against the bright desert
     const faceMat = new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.35, roughness: 0.6 });
-    const face = new InstancedMesh(new PlaneGeometry(w, H).translate(0, BOTTOM + H / 2, 0.005), faceMat, mine.length);
+    const face = new InstancedMesh(new PlaneGeometry(w, H).translate(0, BOTTOM + H / 2, 0), faceMat, mine.length);
     const frame = new InstancedMesh(frameGeometry(w), frameMat, mine.length);
     mine.forEach(({ x, z, side }, i) => {
       // the face looks back down the course (−z), turned in toward the track
@@ -67,7 +83,7 @@ export function billboards(): Object3D[] {
       face.setMatrixAt(i, m);
       frame.setMatrixAt(i, m);
     });
-    frame.castShadow = true;
+    face.castShadow = frame.castShadow = true;
     face.receiveShadow = frame.receiveShadow = true;
     out.push(frame, face);
   });

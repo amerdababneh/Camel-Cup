@@ -1,4 +1,5 @@
 import {
+  BufferGeometry,
   Color,
   DynamicDrawUsage,
   Euler,
@@ -48,6 +49,14 @@ export interface CrowdUniforms {
 /** Distances (m) at which a spectator switches to the next lower level of detail. */
 const LOD_DIST = [14, 40];
 
+/** The same corners under a geometry of their own, to hang other attributes on: nothing is copied or uploaded twice. */
+function shareGeometry(geo: BufferGeometry): BufferGeometry {
+  const g = new BufferGeometry().setIndex(geo.index);
+  for (const [name, a] of Object.entries(geo.attributes)) g.setAttribute(name, a);
+  g.boundingSphere = geo.boundingSphere;
+  return g;
+}
+
 interface Bucket {
   mesh: InstancedMesh;
   cloth: InstancedBufferAttribute;
@@ -83,6 +92,8 @@ export class Crowd {
   private readonly sets: Group3[] = [];
   private readonly lastCam = new Vector3(1e9, 0, 0);
   private readonly bounce: number;
+  /** Metres at which spectators stop being drawn. */
+  private readonly until: number;
   /** Spot index (constructor order) → [set, index within the set]. */
   private readonly slots: [number, number][] = [];
 
@@ -90,10 +101,11 @@ export class Crowd {
     assets: PersonAsset[],
     family: Family,
     spots: CrowdSpot[],
-    opts: { shadows?: boolean; bounce?: number; uniforms?: CrowdUniforms; behaviours?: Behaviour[] } = {},
+    opts: { shadows?: boolean; bounce?: number; uniforms?: CrowdUniforms; behaviours?: Behaviour[]; until?: number } = {},
   ) {
     this.uniforms = opts.uniforms ?? { uTime: { value: 0 }, uExcite: { value: 0.2 }, uLook: { value: new Vector3() } };
     this.bounce = opts.bounce ?? 0;
+    this.until = opts.until ?? Infinity;
     const behaviours = opts.behaviours ?? BEHAVIOURS;
     const per = assets.map(() => [] as CrowdSpot[]);
     const perIdx = assets.map(() => [] as number[]);
@@ -125,11 +137,11 @@ export class Crowd {
         const mesh = new InstancedMesh(geo, material, n);
         const cloth = new InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(DynamicDrawUsage);
         const info = new InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(DynamicDrawUsage);
-        mesh.geometry = geo.clone(); // instanced attributes are per mesh
+        mesh.geometry = shareGeometry(geo); // instanced attributes are per mesh
         mesh.geometry.setAttribute('aCloth', cloth);
         mesh.geometry.setAttribute('aInfo', info);
         mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-        mesh.castShadow = !!opts.shadows; // baked once into the static shadow map, so every level of detail casts
+        mesh.castShadow = !!opts.shadows;
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         mesh.count = 0;
@@ -274,6 +286,7 @@ export class Crowd {
     this.lastCam.copy(cam);
     const d0 = LOD_DIST[0] * LOD_DIST[0];
     const d1 = LOD_DIST[1] * LOD_DIST[1];
+    const d2 = this.until * this.until;
     for (const set of this.sets) {
       const counts = set.lods.map(() => 0);
       set.matrices.forEach((m, i) => {
@@ -282,6 +295,7 @@ export class Crowd {
         const dy = p.y - cam.y;
         const dz = p.z - cam.z;
         const d = dx * dx + dy * dy + dz * dz;
+        if (d > d2) return;
         const li = Math.min(set.lods.length - 1, d < d0 ? 0 : d < d1 ? 1 : 2);
         const b = set.lods[li];
         const k = counts[li]++;
@@ -293,11 +307,22 @@ export class Crowd {
       });
       set.lods.forEach((b, li) => {
         b.mesh.count = counts[li];
+        b.mesh.visible = counts[li] > 0;
+        if (!counts[li]) return;
         b.mesh.instanceMatrix.needsUpdate = true;
         b.cloth.needsUpdate = true;
         b.info.needsUpdate = true;
       });
     }
+  }
+
+  /** One person in each level of detail, wherever the camera is: for handing them all to the graphics chip before the race. */
+  sample() {
+    for (const set of this.sets) for (const { mesh } of set.lods) {
+      mesh.count = Math.min(1, set.matrices.length);
+      mesh.visible = true;
+    }
+    this.lastCam.set(1e9, 0, 0); // the next update sorts again
   }
 
   /** Moves the spectator placed at spots[i] (dynamic crowds, e.g. supporters riding in pickups). Feet at the matrix origin. */

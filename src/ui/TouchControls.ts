@@ -28,6 +28,8 @@ export class TouchControls {
   private spent = false;
 
   bind(state: TouchState) {
+    // on iPhones, a resting finger or a double tap would bring up the magnifying glass
+    $('touch').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
     $('touch').querySelectorAll<HTMLButtonElement>('.steer-btn').forEach((btn) => {
       const k = btn.dataset.k as 'left' | 'right';
       const set = (v: boolean) => (e: Event) => {
@@ -55,7 +57,7 @@ export class TouchControls {
    */
   setFingers(on: boolean) {
     this.releaseButtons?.();
-    $('touch').classList.toggle('fingers', on);
+    document.documentElement.classList.toggle('fingers', on);
   }
 
   /** Light the half of the screen a finger just used. */

@@ -1,22 +1,13 @@
-import {
-  Color,
-  DoubleSide,
-  Euler,
-  Group,
-  InstancedMesh,
-  Matrix4,
-  MeshStandardMaterial,
-  PlaneGeometry,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { Euler, Group, type InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Dust } from '../fx/Dust';
-import { CARS, CLOTH_COLORS, COURSE, LEFT_ROAD, RACE, RIGHT_ROAD, TRACK, VENUE } from '../config';
+import { CARS, COURSE, LEFT_ROAD, RACE, RIGHT_ROAD, TRACK, VENUE } from '../config';
 import { Crowd, type CrowdSpot } from '../people/Crowd';
 import type { PersonAsset } from '../people/PeopleAsset';
 import type { Runner } from '../race/Race';
+import { paintedCopies } from '../util/painted';
 import { clamp } from '../util/parts';
-import { buildVariant, buildWheel, detailMaterial, paintMaterial, type CarVariant, type VariantName } from './CarModels';
+import type { CarVariant, VariantName } from './CarModels';
+import type { Cars } from './prepareCars';
 
 interface Road {
   lanes: number[]; // lane centre X
@@ -28,7 +19,6 @@ export interface Car {
   variant: CarVariant;
   slot: number; // index within the variant's instanced meshes
   wheelSlot: number; // first of four wheel instances
-  color: Color;
   road: Road | null; // null = parked
   lane: number;
   x: number;
@@ -47,8 +37,6 @@ export interface Car {
   spin: number;
   dustAcc: number;
   isPlayer: boolean;
-  /** Flag instance, or -1. */
-  flagSlot: number;
   /** First rider spot in the riders crowd, or -1, and how many ride in this car. */
   riderSlot: number;
   riderCount: number;
@@ -72,12 +60,11 @@ const _e = new Euler(0, 0, 0, 'YXZ');
 const _p = new Vector3();
 const _s = new Vector3(1, 1, 1);
 const _r = new Matrix4();
-const _f = new Matrix4();
 const FLIP = new Matrix4().makeRotationY(Math.PI);
 
 /**
  * Owners' cars: driving alongside the race on both roads, plus cars parked at the finish.
- * Everything is instanced: one draw call per variant for paint and for detail, one for all wheels.
+ * Everything is instanced: one draw call per variant, one for all wheels.
  */
 /** Cars further than this from the camera are not drawn (metres). */
 const CULL_DIST = 230;
@@ -90,16 +77,14 @@ export class CarFleet {
   playerCar!: Car;
   onHonk?: (car: Car) => void;
   private readonly roads: { left: Road; right: Road };
-  private readonly meshes = new Map<VariantName, { paint: InstancedMesh; detail: InstancedMesh }>();
+  private readonly meshes = new Map<VariantName, InstancedMesh>();
   private readonly wheelMesh: InstancedMesh;
-  private readonly flags: InstancedMesh;
-  private readonly flagTime = { value: 0 };
   /** Supporters standing in the pickups' beds. */
   private readonly riders: Crowd | null = null;
   private readonly riderLocal: Matrix4[] = [];
   private time = 0;
 
-  constructor(people: PersonAsset[] = [], parkedCount: number = CARS.parked) {
+  constructor({ variants, wheel }: Cars, people: PersonAsset[] = [], parkedCount: number = CARS.parked) {
     const lanes = (inner: number, dir: number, width: number, n: number) => Array.from({ length: n }, (_, i) => inner + dir * (((i + 0.5) / n) * width));
     const L = TRACK.leftRoad;
     const R = TRACK.rightRoad;
@@ -120,58 +105,29 @@ export class CarFleet {
 
     const counts = new Map<VariantName, number>();
     for (const p of plan) counts.set(p.v, (counts.get(p.v) ?? 0) + 1);
-    const variants = new Map<VariantName, CarVariant>();
-    const paintMat = paintMaterial();
-    const detailMat = detailMaterial();
     for (const [name, n] of counts) {
-      const v = buildVariant(name);
-      variants.set(name, v);
-      const paint = new InstancedMesh(v.paint, paintMat, n);
-      const detail = new InstancedMesh(v.detail, detailMat, n);
-      for (const im of [paint, detail]) {
-        im.castShadow = im.receiveShadow = true;
-        im.frustumCulled = false; // instances move every frame
-        this.group.add(im);
-      }
-      this.meshes.set(name, { paint, detail });
+      const im = paintedCopies(variants[name].body, n);
+      im.castShadow = im.receiveShadow = true;
+      im.frustumCulled = false; // instances move every frame
+      this.group.add(im);
+      this.meshes.set(name, im);
     }
-    this.wheelMesh = new InstancedMesh(buildWheel(), detailMat, plan.length * 4);
+    this.wheelMesh = paintedCopies(wheel, plan.length * 4);
     this.wheelMesh.castShadow = true;
     this.wheelMesh.frustumCulled = false;
     this.group.add(this.wheelMesh);
 
-    // flags (pickups fly the colours of the camel they follow) and supporters riding in the pickups
-    const flagCount = plan.filter((p) => variants.get(p.v)!.flag).length;
-    const flagMat = new MeshStandardMaterial({ roughness: 0.8, side: DoubleSide });
-    flagMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = this.flagTime;
-      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        float fa = max(0.0, -position.z);
-        float fph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.3;
-        transformed.x += sin(uTime * 9.0 - fa * 7.0 + fph) * 0.12 * fa;
-        transformed.y += cos(uTime * 6.0 - fa * 5.0 + fph) * 0.04 * fa;`,
-      );
-    };
-    flagMat.customProgramCacheKey = () => 'car-flag';
-    this.flags = new InstancedMesh(new PlaneGeometry(0.95, 0.6, 10, 2).translate(0.475, -0.3, 0).rotateY(Math.PI / 2), flagMat, Math.max(1, flagCount));
-    this.flags.count = flagCount;
-    this.flags.castShadow = true;
-    this.flags.frustumCulled = false;
-    this.group.add(this.flags);
+    // supporters riding in the pickups
     const riderSpots: CrowdSpot[] = [];
 
     const used = new Map<VariantName, number>();
-    let flagSlot = 0;
     plan.forEach((p, i) => {
       const slot = used.get(p.v) ?? 0;
       used.set(p.v, slot + 1);
       const car: Car = {
-        variant: variants.get(p.v)!,
+        variant: variants[p.v],
         slot,
         wheelSlot: i * 4,
-        color: new Color('#fafaf8'),
         road: p.road,
         lane: 0,
         x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0,
@@ -181,15 +137,10 @@ export class CarFleet {
         spin: Math.random() * 6,
         dustAcc: 0,
         isPlayer: i === 0,
-        flagSlot: -1,
         riderSlot: -1,
         riderCount: 0,
       };
       const v = car.variant;
-      if (v.flag) {
-        car.flagSlot = flagSlot++;
-        this.flags.setColorAt(car.flagSlot, new Color(CLOTH_COLORS[(Math.random() * CLOTH_COLORS.length) | 0][0]));
-      }
       if (people.length && v.riders.length && p.road && slot % 2 === 1) {
         car.riderSlot = riderSpots.length;
         const n = 2 + ((Math.random() * 2) | 0);
@@ -201,7 +152,6 @@ export class CarFleet {
           this.riderLocal.push(new Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, yaw, 0, 'YXZ')), _s.set(1, 1, 1)));
         }
       }
-      this.meshes.get(p.v)!.paint.setColorAt(slot, car.color);
       (p.road ? this.cars : this.parked).push(car);
     });
     if (riderSpots.length) {
@@ -261,29 +211,18 @@ export class CarFleet {
     ];
     this.playerCar.follow = player;
     queue.forEach((c, i) => (c.follow = others[i % Math.max(1, others.length)] ?? player));
-    for (const c of this.cars) this.paintFlag(c);
   }
 
   /** The player picked another camel: the player's car swaps camels with the car that was following it. */
   setPlayer(player: Runner) {
     const prev = this.playerCar.follow;
     const other = this.cars.find((c) => c !== this.playerCar && c.follow === player);
-    if (other && prev) {
-      other.follow = prev;
-      this.paintFlag(other);
-    }
+    if (other && prev) other.follow = prev;
     this.playerCar.follow = player;
-    this.paintFlag(this.playerCar);
-  }
-
-  /** Each car flies its camel's colours. */
-  private paintFlag(c: Car) {
-    if (c.flagSlot >= 0 && c.follow) this.flags.setColorAt(c.flagSlot, new Color(c.follow.def.look.cloth));
   }
 
   update(dt: number, ctx: FleetContext, dust: Dust, cam?: Vector3, look?: Vector3) {
     this.time += dt;
-    this.flagTime.value = this.time;
     const t = this.time;
     for (const c of this.cars) this.drive(c, dt, ctx);
     this.separate();
@@ -423,17 +362,13 @@ export class CarFleet {
       _m.compose(_p.set(c.x, c.y, c.z), _q, _s);
       const far = !!cam && Math.hypot(c.x - cam.x, c.z - cam.z) > CULL_DIST;
       if (far) {
-        // flags and riders keep fixed slots: shrink them away instead
-        if (c.flagSlot >= 0) this.flags.setMatrixAt(c.flagSlot, ZERO);
+        // riders keep fixed slots: shrink them away instead
         if (this.riders && c.riderSlot >= 0) for (let k = 0; k < c.riderCount; k++) this.riders.setMatrix(c.riderSlot + k, ZERO);
         continue;
       }
-      const mm = this.meshes.get(c.variant.name)!;
       const slot = packed.get(c.variant.name) ?? 0;
       packed.set(c.variant.name, slot + 1);
-      mm.paint.setMatrixAt(slot, _m);
-      mm.detail.setMatrixAt(slot, _m);
-      mm.paint.setColorAt(slot, c.color);
+      this.meshes.get(c.variant.name)!.setMatrixAt(slot, _m);
       const r = c.variant.wheelR;
       c.variant.wheels.forEach(([wx, wz], k) => {
         // the alloy faces +X: turn the right-hand wheels round so every rim faces out
@@ -443,11 +378,6 @@ export class CarFleet {
         _w.multiplyMatrices(_m, _l);
         this.wheelMesh.setMatrixAt(wheels++, _w);
       });
-      const fl = c.variant.flag;
-      if (fl && c.flagSlot >= 0) {
-        _f.makeTranslation(fl[0], fl[1], fl[2]);
-        this.flags.setMatrixAt(c.flagSlot, _r.multiplyMatrices(_m, _f));
-      }
       if (this.riders && c.riderSlot >= 0) {
         for (let k = 0; k < c.riderCount; k++) {
           const slot = c.riderSlot + k;
@@ -455,13 +385,9 @@ export class CarFleet {
         }
       }
     }
-    this.flags.instanceMatrix.needsUpdate = true;
-    if (this.flags.instanceColor) this.flags.instanceColor.needsUpdate = true;
-    for (const [name, { paint, detail }] of this.meshes) {
-      paint.count = detail.count = packed.get(name) ?? 0;
-      paint.instanceMatrix.needsUpdate = true;
-      detail.instanceMatrix.needsUpdate = true;
-      if (paint.instanceColor) paint.instanceColor.needsUpdate = true;
+    for (const [name, im] of this.meshes) {
+      im.count = packed.get(name) ?? 0;
+      im.instanceMatrix.needsUpdate = true;
     }
     this.wheelMesh.count = wheels;
     this.wheelMesh.instanceMatrix.needsUpdate = true;

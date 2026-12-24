@@ -4,8 +4,9 @@ import type { Race, Runner } from '../race/Race';
 /** The take of a camel's name: `n_<name>` (tools/chant-lines.mjs uses the same keys). */
 const nameTake = (r: Runner) => `n_${r.def.name.toLowerCase().replace(/[^a-z]/g, '')}`;
 
-/** Takes about no camel in particular. */
-const GENERAL = ['num', 'col', 'welcome', 'start', 'fill1', 'fill2', 'bunch', 'gap', 'change', 'distance', 'finish', 'photo', 'after'];
+/** Takes about no camel in particular, in the order a race comes to them. The camels' names load between the two. */
+const OPENING = ['welcome', 'start', 'num'];
+const GENERAL = ['fill1', 'col', 'fill2', 'bunch', 'gap', 'change', 'distance', 'finish', 'photo', 'after', 'bye'];
 
 /** Distance calls: phrase, metres to go, and the shortest race it is said in. */
 const DISTANCES: [string, number, number][] = [['distance_1', 1000, 1200], ['distance_3', 400, 1200], ['distance_4', 200, 0]];
@@ -32,13 +33,13 @@ export class Commentary {
   /** Races welcomed so far: the first always opens with بسم الله. */
   private welcomes = 0;
   /** What is left to say once the winner is home (null before that). */
-  private farewell: string[] | null = null;
+  private farewell: (string | null)[] | null = null;
 
   constructor(private readonly voice: Commentator) {}
 
   /** A new field: fetch its names and the general takes in the background. */
   setField(runners: Runner[]) {
-    this.voice.load([...GENERAL, ...runners.map(nameTake)]);
+    this.voice.load([...OPENING, ...runners.map(nameTake), ...GENERAL]);
   }
 
   reset() {
@@ -86,7 +87,8 @@ export class Commentary {
     const second = race.standings()[1];
     const photo = second && r.dist - second.dist < 0.5 ? 'photo_1' : null;
     this.say([photo, `${nameTake(r)}_win`], 4);
-    this.farewell = ['after_1', 'after_2', 'after_3'];
+    // congratulations, a word on the race, and a goodbye: a different one each time
+    this.farewell = ['after_1', this.voice.freshest(['after_2', 'after_3']), this.voice.pick('bye')];
   }
 
   update(race: Race) {

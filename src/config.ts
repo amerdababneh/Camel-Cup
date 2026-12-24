@@ -26,19 +26,28 @@ export const RACE = {
   bodyLength: 3.2, // nose-to-tail spacing used for blocking
   bodyWidth: 1.5, // side-by-side spacing used for blocking
   nose: 2.2, // camel origin → nose; race distance is measured at the nose
+  /** How fast every camel gets off the line, m/s² (halved by the time it is at top speed). */
+  accel: 2.05,
   /** Stamina drain scale: a race of d metres drains `drain / d` × (fraction of top speed − 0.75)² / capacity per second. */
   drain: 352.8,
   /** The share of its stamina a camel's even cruising speed is set to spend over a race (see `cruiseEffort`). */
   cruiseBudget: 0.98,
-  /** Player's Pace runs this far below the camel's own cruising speed (fraction of top speed); Sprint is top speed. */
+  /** Pace runs this far below the camel's own cruising speed (fraction of top speed); Sprint is top speed. The computer's riders have the same two. */
   paceBelowCruise: 0.03,
   sprintEffort: 1.0,
-  /** Extra stamina cost of the player's sprint. */
+  /** With neither Sprint nor Pace asked for, a ridden camel paces on for this long (seconds): the time to change from one to the other. Then it slows to a stop. */
+  letGo: 1,
+  /** Extra stamina cost of a sprint. */
   sprintCost: 1.1,
   /** Stamina won back per second at Pace in a 1200 m race (scaled with the race's drain), before capacity divides it. */
   paceRecovery: 0.003,
   /** After running out, sprint unlocks again at this much stamina. */
   spentRecover: 0.2,
+  /**
+   * How far from perfect the computer's riders are, drawn for each camel in every race: up to `ease` slower than it could go and
+   * up to `tempo` quicker or slower on the way (fractions of top speed), with a sprint up to `timing` too long or too short (share of it).
+   */
+  computer: { ease: 0.024, tempo: 0.01, timing: 0.12 },
 } as const;
 
 /** Owners' cars driving alongside, per road (one per camel: 4 + 4 for the field of 8), and parked cars around the finish. */

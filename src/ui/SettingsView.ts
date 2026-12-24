@@ -1,21 +1,13 @@
 import { AUDIO_ON, type Settings } from '../settings';
+import { canFullscreen, isFullscreen, toggleFullscreen } from '../util/fullscreen';
 import { $, icon, show } from './dom';
 
 export interface SettingsHandlers {
   /** One setting changed (already written into the settings object). */
   change<K extends keyof Settings>(key: K, value: Settings[K]): void;
   close(): void;
-}
-
-const isFullscreen = () => !!(document.fullscreenElement || (document as { webkitFullscreenElement?: Element }).webkitFullscreenElement);
-const canFullscreen = () => !!(document.fullscreenEnabled || (document as { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled);
-
-/** Enter or leave full screen (with the webkit fallback for older Safari). */
-export function toggleFullscreen() {
-  const d = document as Document & { webkitExitFullscreen?: () => Promise<void> };
-  const el = d.documentElement as HTMLElement & { webkitRequestFullscreen?: (o?: FullscreenOptions) => Promise<void> };
-  if (isFullscreen()) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d)?.catch?.(() => {});
-  else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {});
+  /** On a rider's phone, whose only menu this is: out of the room and home. */
+  home?(): void;
 }
 
 const tile = (ico: string, name: string, control: string, sub = '', id = '', cls = '') =>
@@ -33,7 +25,8 @@ export class SettingsView {
   <div class="sheet settings-sheet">
     <button class="panel-x" id="set-close" aria-label="Close">${icon('i-x')}</button>
     <div class="sheet-title">Settings</div>
-    <div class="set-grid">
+    <div class="set-grid" id="set-grid">
+      ${tile('i-home', 'Home', '<button class="btn set-btn" id="set-home">Leave room</button>', '', 'set-home-tile')}
       ${tile('i-note', 'Ambience', sw('set-ambience'), 'Crowd, wind and engines')}
       ${tile('i-sound', 'Sound effects', sw('set-sfx'), 'Horns, hooves and countdown')}
       ${tile('i-mic', 'Commentary', sw('set-commentary'), 'Arabic race caller', 'set-commentary-tile')}
@@ -79,7 +72,6 @@ export class SettingsView {
         this.set(key, b.dataset.v as Settings[typeof key]);
       });
 
-    // full screen: hidden where pages can't go full screen (iPhone)
     $('set-full-tile').hidden = !canFullscreen();
     const full = $<HTMLInputElement>('set-full');
     const fsSync = () => (full.checked = isFullscreen());
@@ -101,8 +93,11 @@ export class SettingsView {
     this.on = on;
     $('set-camera-tile').hidden = room === 'host';
     $('set-commentary-tile').hidden = room === 'guest';
+    $('set-home-tile').hidden = !on.home;
+    $('set-home').onclick = on.home ?? null;
     this.sync();
     show('settings', true);
+    $('set-grid').scrollTop = 0;
   }
 
   hide() {
@@ -127,6 +122,7 @@ export class SettingsView {
 
   private set<K extends keyof Settings>(key: K, value: Settings[K]) {
     this.settings[key] = value;
+    if (key === 'quality') this.settings.qualityPicked = true;
     this.on.change(key, value);
   }
 }

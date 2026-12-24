@@ -1,15 +1,14 @@
-import { Scene, type ShaderMaterial } from 'three';
+import { Color, Matrix4, Mesh, PlaneGeometry, Scene, type ShaderMaterial, Texture } from 'three';
 import { CamelAudio } from './audio/CamelAudio';
 import { Commentator } from './audio/Commentator';
 import { CAM_LABEL, CameraRig, SHADOW_RADIUS, type CamContext } from './camera/CameraRig';
 import { MenuFraming } from './camera/MenuFraming';
-import { LineupPreview } from './menu/LineupPreview';
 import { Showcase } from './menu/Showcase';
 import type { CarFleet } from './cars/CarFleet';
 import { RACE } from './config';
-import { loadContent, nextFrame } from './core/loadContent';
+import { loadContent } from './core/loadContent';
+import { nextFrame } from './util/nextFrame';
 import { RenderSurface } from './core/RenderSurface';
-import { BlobShadows, type BlobSpot } from './fx/BlobShadows';
 import { CamelPost } from './fx/CamelPost';
 import { ContactShadows } from './fx/ContactShadows';
 import { LensFlare } from './fx/LensFlare';
@@ -28,14 +27,16 @@ import type { RaceMsg } from './net/protocol';
 import { makeField, type CamelDef } from './race/field';
 import { Race, type Runner } from './race/Race';
 import { tr } from './i18n/locale';
-import { QUALITY, RACE_CAMS, saveSettings, type RaceCam, type Settings } from './settings';
+import { QUALITY, RACE_CAMS, lowerQuality, saveSettings, startQuality, type RaceCam, type Settings } from './settings';
 import { camelName } from './ui/dom';
 import type { Hud, HomeHandlers } from './ui/Hud';
+import { savedName } from './ui/nameField';
 import type { RiderTag } from './ui/RiderTags';
 import type { TwoFinger } from './input/TwoFinger';
 import { ordinal } from './util/format';
+import { paint, paintedMaterial } from './util/painted';
 import { allowSleep, keepAwake } from './util/wakeLock';
-import { STATIC_LAYER } from './world/environment';
+import { buildEnvironment, STATIC_LAYER, type Environment } from './world/environment';
 import type { World } from './world/World';
 
 /** 'waiting': a rider's phone between races, when its own pages cover the screen. */
@@ -53,8 +54,19 @@ export interface GuestPage {
   openSettings(): void;
 }
 
+/** The desert's own colour, before the ground's pictures are in. */
+const SAND = new Color('#dba274');
+
 /** Seconds of start-camera orbit before the countdown begins. */
 const INTRO_TIME = 2.6;
+
+/** A rider sees the camels' names until the leader has run this far; they fade over the next few metres. Further on the camels
+ * are strung out ahead of the camera, and their names would pile up in the sky. Over the line each one is back, with the
+ * camel's place; a rider still on the way there only sees the ones this near. */
+const NAMES = { until: 100, fade: 8, near: 40 } as const;
+
+/** Who a host that plays too rides as. */
+const hostName = () => savedName() || tr('Host');
 
 /**
  * Owns the systems and runs the flow: loading → menu → intro → countdown → race → results,
@@ -75,9 +87,10 @@ export class Game {
   private readonly fingers: TwoFinger;
   // built once the assets are in
   private race!: Race;
+  private env!: Environment;
   private world!: World;
   private fleet!: CarFleet;
-  private post!: CamelPost;
+  private readonly post: CamelPost;
   private sounds!: RaceSounds;
   /** The Arabic race caller (recorded clips; silent until `npm run audio` has made them). */
   private commentary!: Commentary;
@@ -85,30 +98,32 @@ export class Game {
   /** When the practice camel crossed the finish line (game time), or −1. */
   private practiceEndAt = -1;
   private feed: ScreenFeed | null = null;
-  /** Low: soft ovals under camels and cars in place of the live shadow map. */
-  private readonly blobs = new BlobShadows();
-  private readonly blobSpots: BlobSpot[] = [];
-  /** Every quality: the sand darkening under each camel and its hooves, so they stand in it. */
+  /** The sand darkening under each camel and its hooves, so they stand in it; on Low also soft ovals in place of the live shadow map. */
   private readonly contact = new ContactShadows();
   /** High: lens flare, sun rays and summer haze over the frame. */
-  private flare!: LensFlare;
+  private flare: LensFlare | null = null;
 
   private phase: Phase = 'home';
   private ready = false;
   private pendingStart: 'practice' | 'race' | null = null;
-  private preview?: LineupPreview;
+  /** Bare sand under the line-up while the venue is still being built. */
+  private sand: Mesh | null = null;
   private paused = false;
   private phaseT = 0;
   private elapsed = 0;
   private last = performance.now();
   private field: CamelDef[] = [];
   private selected = 0;
+  /** Single player: the name last typed on this device, '' before that. */
+  private soloName = '';
   private distance: number = RACE.defaultDistance;
   private resultsAt = -1;
   private leaderFinishedAt = -1;
   private hudTimer = 0;
   private lastCount = -1;
   private settingsFromPause = false;
+  /** This device can't keep up with the graphics level it is on. */
+  private tooSlow = false;
   /** Multiplayer: the room this screen hosts (null in single player). */
   private host: RaceHost | null = null;
   private sendT = 0;
@@ -127,8 +142,11 @@ export class Game {
     private readonly controls = new RideControls(hud.touch), private readonly guest: GuestPage | null = null,
   ) {
     this.follower = guest && new RaceFollower();
+    audio.keepsOn = () => !!this.tv; // everybody hears the TV, whatever its host is doing on the computer
     if (guest) this.phase = 'waiting';
-    this.surface = new RenderSurface(container, QUALITY[this.settings.quality]);
+    startQuality(settings);
+    this.surface = new RenderSurface(container, QUALITY[settings.quality]);
+    this.surface.onTooSlow = () => (this.tooSlow = true);
 
     // pale red-desert dust. The colour is linear HDR so it still reads lighter than the
     // sunlit sand after tone mapping (a plain sRGB beige comes out the same shade as the ground).
@@ -138,6 +156,8 @@ export class Game {
 
     this.rig = new CameraRig(innerWidth / innerHeight);
     this.rig.shake = this.settings.shake;
+    this.rig.camera.layers.enable(STATIC_LAYER);
+    this.post = new CamelPost(this.renderer, this.scene, this.rig.camera); // sets the grade every shader is made with
     this.framing = new MenuFraming(this.rig.camera);
     this.director = new RaceDirector(this.rig, this.settings.camera);
 
@@ -154,7 +174,7 @@ export class Game {
     this.surface.onResize((w, h, pr) => {
       this.rig.camera.aspect = w / h;
       this.rig.camera.updateProjectionMatrix();
-      this.post?.setSize(w, h, pr);
+      this.post.setSize(w, h, pr);
     });
   }
 
@@ -178,29 +198,31 @@ export class Game {
       this.hud.loader.progress(fraction, label);
       this.hud.menu.setProgress(fraction);
     };
-    const quality = this.settings.quality;
-    const content = await loadContent(this.renderer, this.scene, quality, !!guest, progress, () => nextFrame().then(() => guest?.settled()), makeCamel => {
-      if (!guest) {
-        // a phone picks its camel on its own page: no line-up there
-        this.showcase = new Showcase(makeCamel);
-        this.showcase.setField(this.field);
-        this.showcase.select(this.selected, true);
-        this.showcase.show(this.phase === 'menu' || this.phase === 'lobby');
-        this.preview = new LineupPreview(this.showcase, this.contact);
-        this.scene.add(this.showcase.fx.light, this.showcase.fx.light.target);
-      }
-      this.race = new Race(this.scene, this.dust, makeCamel);
-      this.race.setField(this.field, this.selected);
-      if (!guest) this.commentary.setField(this.race.runners);
+    const { renderer, scene } = this;
+    const { camera } = this.rig;
+    const { quality } = this.settings;
+    const pause = () => nextFrame().then(() => guest?.settled());
+    // the light and the sky first: every shader depends on them, so each is made once, as the race needs it
+    await nextFrame();
+    this.env = buildEnvironment(scene, renderer, quality);
+    scene.add(this.contact.mesh, this.dust.points);
+    const content = await loadContent({
+      env: this.env, quality, phone: !!guest, progress, pause,
+      onLineup: async (makeCamel) => {
+        if (!guest) await this.showLineup(makeCamel); // a phone picks its camel on its own page: no line-up there
+        await pause();
+        this.race = new Race(scene, this.dust, makeCamel);
+        this.race.visible = !!guest;
+        this.race.setField(this.field, this.selected);
+        if (guest) renderer.compile(scene, camera);
+      },
+      onFetched: () => guest || this.audio.load(), // a phone's page lets its sounds load itself (see pad/Pad)
+      onBuilt: (part) => renderer.compile(part, camera, scene),
     });
     this.world = content.world;
-    this.rig.camera.layers.enable(STATIC_LAYER);
     this.fleet = content.fleet;
+    scene.add(this.world.root);
     this.placeStart(this.distance);
-    this.scene.add(this.fleet.group, this.dust.points);
-    this.post = new CamelPost(this.renderer, this.scene, this.rig.camera);
-    this.flare = new LensFlare(this.renderer, this.rig.camera);
-    this.scene.add(this.flare.occluder, this.blobs.mesh);
     this.applyQuality();
     this.sounds = new RaceSounds(this.audio, this.rig, this.race, this.fleet);
     const onSprint = this.race.onSprint;
@@ -218,27 +240,68 @@ export class Game {
     await nextFrame();
     if (guest) this.rig.setMode('gate');
     if (this.phase === 'home' || guest) this.rig.update(0, this.camContext());
-    try {
-      await this.renderer.compileAsync(this.scene, this.rig.camera);
-    } catch {
-      /* compile on first draw instead */
-    }
-    this.preview?.dispose();
-    this.preview = undefined;
-    if (!guest) this.scene.add(this.showcase.group);
-    this.scene.add(this.contact.mesh);
-    this.world.bakeShadows();
-    if (guest) this.post.render(0); // the slow first picture now, behind the phone's page, not at the start of its race
+    await this.warmUp();
     const queued = this.hud.menu.queued;
     progress(1, tr('Ready'));
     document.body.classList.remove('awaiting-lineup');
     this.ready = true;
     this.last = performance.now();
+    this.frame(this.last); // the line-up's screen goes straight from bare sand to the whole venue
+    this.callField();
     const pending = this.pendingStart;
     if (pending) this.cancelWait();
     if (pending === 'race' && this.host && !this.host.allLoaded) this.host.hold(); // a phone joined in the meantime
     else if (pending === 'race' || (queued && this.phase === 'menu')) this.beginRace();
     if (pending === 'practice') this.practiceRun();
+  }
+
+  /** The race caller learns the field's names. His takes are the biggest download, so they wait until the race can be ridden. */
+  private callField() {
+    if (this.ready && this.commentary.enabled) this.commentary.setField(this.race.runners);
+  }
+
+  /** The camels on bare sand under the real sky, as soon as there are camels: choosing one can start while the venue is built. */
+  private async showLineup(makeCamel: ConstructorParameters<typeof Showcase>[0]) {
+    const { scene, renderer, field } = this;
+    const showcase = new Showcase(makeCamel);
+    showcase.setField(field, this.selected);
+    const { group, fx } = showcase;
+    this.sand = new Mesh(paint(new PlaneGeometry(11000, 11000).rotateX(-Math.PI / 2), new Matrix4(), SAND, [0.97, 0, 0]), paintedMaterial());
+    this.sand.position.y = 0.02;
+    this.sand.receiveShadow = true;
+    scene.add(this.sand, group, fx.light, fx.light.target);
+    await renderer.compileAsync(scene, this.rig.camera).catch(() => {}); // else they compile when first drawn
+    this.showcase = showcase;
+    if (this.field !== field) showcase.setField(this.field, this.selected);
+    showcase.select(this.selected, true);
+    showcase.show(this.phase === 'menu' || this.phase === 'lobby');
+    await nextFrame();
+    while (showcase.fill()) await nextFrame();
+  }
+
+  /**
+   * Everything the first picture of the race would otherwise stop for goes to the graphics chip now, a little at a
+   * time: the last shaders, the pictures, then the shapes, with one hidden picture that has them all in it.
+   */
+  private async warmUp() {
+    const { renderer, scene, world } = this;
+    await renderer.compileAsync(world.root, this.rig.camera, scene).catch(() => {});
+    const pictures = new Set<Texture>();
+    for (const part of [world.root, this.showcase?.group]) part?.traverse((o) => {
+      for (const m of [(o as Mesh).material ?? []].flat()) for (const v of Object.values(m)) if (v instanceof Texture) pictures.add(v);
+    });
+    for (const p of pictures) {
+      if (!p.image) continue; // still on its way (an ad): it goes up when it comes
+      renderer.initTexture(p);
+      await nextFrame();
+    }
+    this.sand?.removeFromParent();
+    this.sand?.geometry.dispose();
+    this.sand = null;
+    world.root.visible = true;
+    world.bakeShadows();
+    this.race.visible = true;
+    world.sample(() => this.post.render(0));
   }
 
   private waitForVenue(action: 'practice' | 'race') {
@@ -259,7 +322,28 @@ export class Game {
     this.hud.menu.hide();
     this.showcase?.show(false); // the line-up and its key light are the selection screen's only
     this.phase = 'home';
+    this.audio.setCrowd(0.05); // nothing here follows a race left behind: its crowd and engines stop now
+    this.audio.setEngines(0, 0);
     this.hud.home.show(this.homeActions);
+  }
+
+  /** The Home button, in a race and on its results, and the way out of a lobby. It closes the room, so that is asked first with others in it. */
+  private goHome() {
+    const leave = () => {
+      if (this.host) {
+        this.toLobby();
+        return this.leaveMulti();
+      }
+      this.toMenu();
+      this.toHome();
+    };
+    if (!this.host?.hasGuests) return leave();
+    const { paused } = this;
+    this.paused = true; // Enter doesn't start a race behind the question
+    this.hud.ask.show(tr('Close the room?'), tr('Everyone in it will have to join again.'), tr('Close room'), leave, () => {
+      this.paused = paused;
+      this.last = performance.now();
+    });
   }
 
   /** PLAY: start the sound (needs this tap) and go to the camel selection. */
@@ -291,14 +375,18 @@ export class Game {
     }
     const host = (this.host = new RaceHost({
       room: (code, url) => lobby.setRoom(code, url),
-      change: () => lobby.setSeats(host.seatViews(), host.ownPost, host.waiting),
-      start: () => this.startRoom(),
+      change: () => {
+        lobby.setSeats(host.seatViews(), host.ownPost, host.waiting);
+        this.hud.menu.setRiders(this.otherRiders(host));
+      },
       notice: (kind, name, post) => this.onNotice(kind, name, post),
-      error: (type) =>
+      error: (type, local) =>
         lobby.setStatus(
-          type === 'network' || type === 'server-error' || type === 'socket-error'
-            ? 'No internet connection: the room needs it to let phones in.'
-            : 'Couldn’t open the room ({0}). Go back and try again.',
+          type !== 'network' && type !== 'server-error' && type !== 'socket-error'
+            ? 'Couldn’t open the room ({0}). Go back and try again.'
+            : local
+              ? 'The game’s server has stopped: phones can’t join until it runs again.'
+              : 'No internet connection: the room needs it to let phones in.',
           type,
         ),
     }));
@@ -322,31 +410,75 @@ export class Game {
     this.rig.setMode('menu');
     this.hud.race.show(false);
     this.hud.touch.show(false);
-    if (host.ownPost) this.selected = host.ownPost - 1;
     this.showcase?.show(true);
-    this.showcase?.select(this.selected, true);
     host.setPhase('lobby');
-    this.hud.lobby.setSeats(host.seatViews(), host.ownPost, false);
+    this.showLobby(host);
+  }
+
+  /** The lobby's panel, with the host's camel behind it if it has one. */
+  private showLobby(host: RaceHost) {
+    if (host.ownPost) this.selected = host.ownPost - 1;
+    this.showcase?.select(this.selected);
+    this.hud.lobby.setSeats(host.seatViews(), host.ownPost, host.waiting);
     this.hud.lobby.show(this.distance, {
       start: () => this.startRoom(),
-      back: () => this.leaveMulti(),
+      back: () => this.goHome(),
       distance: (d) => {
         this.applyDistance(d);
         host.setDistance(d);
       },
-      fresh: () => this.newField(),
       settings: () => this.openSettings(),
-      ride: (post, name) => {
-        host.ride(post, name);
-        if (!host.ownPost) return;
+      plays: (on) => {
+        // the camel on show if it is free, or the first one that is; which one it will be is chosen next
+        const free = [this.selected, ...this.field.keys()].find((i) => !host.riderName(i + 1)) ?? -1;
+        host.ride(on ? free + 1 : 0, hostName());
+        if (host.ownPost) this.chooseCamel(host);
+      },
+      choose: () => this.chooseCamel(host),
+      ride: (post) => {
+        host.ride(post, hostName());
         this.selected = host.ownPost - 1;
         this.showcase?.select(this.selected);
       },
-      rename: (name) => host.rename(name),
     });
   }
 
-  /** Start, pressed here or on the captain's phone: waits for the phones still loading; pressed again, it goes without them. */
+  /** A host that plays too picks its camel and types its name on the single-player selection; the camels the phones ride are taken. */
+  private chooseCamel(host: RaceHost) {
+    const done = () => {
+      this.hud.menu.hide();
+      host.choose(false);
+      this.showLobby(host);
+    };
+    this.selected = host.ownPost - 1;
+    this.showcase?.select(this.selected);
+    this.hud.lobby.hide();
+    host.choose(true);
+    this.hud.menu.show(this.field, this.selected, this.distance, {
+      select: (i) => {
+        this.selected = i;
+        this.showcase?.select(i);
+      },
+      start: () => {
+        host.ride(this.selected + 1, hostName());
+        done();
+      },
+      settings: () => this.openSettings(),
+      back: done,
+    }, {
+      riders: this.otherRiders(host),
+      rename: (name) => host.rename(name),
+      controls: this.controls.touchUI ? this.settings.controls : null,
+      steer: (c) => this.applySetting('controls', c),
+    });
+  }
+
+  /** Who rides each camel besides the host, by place in the field. */
+  private otherRiders(host: RaceHost) {
+    return this.field.map((d) => (d.post === host.ownPost ? null : host.riderName(d.post)));
+  }
+
+  /** Start, which only the host can press: waits for the phones still loading; pressed again, it goes without them. */
   private startRoom() {
     const { host } = this;
     if (!host || this.phase !== 'lobby') return;
@@ -366,7 +498,6 @@ export class Game {
     this.director.broadcast = null;
     this.director.slowMotion = true;
     this.hud.race.tags.update([]);
-    if (this.race) this.race.markerVisible = true;
     this.hud.lobby.hide();
     this.showcase?.show(false);
     this.race?.setPlayer(this.selected);
@@ -416,16 +547,24 @@ export class Game {
     return this.race.runners.filter((r) => this.riderName(r));
   }
 
-  /** Multiplayer: the name of every rider in the picture over their camel, except whoever rides on this screen. */
-  private updateTags(dt: number) {
-    if (!this.host && !this.guest) return;
+  /**
+   * A name over every camel in the picture: its rider's, or its own where the computer rides or the rider has none.
+   * A broadcast always has them; a rider from the countdown (the title stands there before) until `NAMES.until`, and again
+   * over each camel that is home.
+   */
+  private updateTags(dt: number, lead: number) {
     const tags: RiderTag[] = [];
-    for (const r of this.riders) {
-      if (r.isPlayer && !this.tv) continue;
-      const { x, y, off } = this.rig.toScreen(r.pos, r.model.markerHeight);
-      if (!off) tags.push({ def: r.def, name: this.riderName(r) ?? '', online: r.human, x, y });
+    const { runners, player, practice } = this.race;
+    const early = this.tv ? 1 : this.phase === 'intro' ? 0 : Math.min(1, Math.max(0, 1 - (lead - NAMES.until) / NAMES.fade));
+    for (const r of runners) {
+      if (!early && !(r.finished && (player.finished || r.dist - player.dist < NAMES.near))) continue;
+      const mine = r.isPlayer && !this.tv;
+      const { x, y, metre, off } = this.rig.toScreen(r.pos, r.model.tagHeight);
+      if (off || !r.model.root.visible) continue;
+      const rider = this.host || this.guest ? this.riderName(r) : mine ? this.soloName : null;
+      tags.push({ def: r.def, name: rider || camelName(r.def), look: mine ? 'me' : rider ? 'rider' : 'camel', away: !!rider && !r.human, place: r.finished && !practice ? r.place : 0, x, y, size: metre * r.model.tagHeight });
     }
-    this.hud.race.tags.update(tags, dt);
+    this.hud.race.tags.update(tags, dt, early || 1);
   }
 
   /** Every rider's phone gets the race 20 times a second; also while it is paused, so it stands still there too. */
@@ -502,13 +641,13 @@ export class Game {
   useField(field: CamelDef[]) {
     this.field = field;
     this.selected = (Math.random() * this.field.length) | 0;
-    if (!this.race) return;
+    if (!this.race) return this.showcase?.setField(this.field); // still loading: the race gets it when it is made
     const clear = this.race.setField(this.field, this.selected);
     // a phone gets the host's camels while it loads: with their shaders shared before the old ones go, none is built twice
     if (this.guest && this.fleet) for (const r of this.race.runners) this.renderer.compile(r.model.root, this.rig.camera, this.scene);
     clear();
     if (!this.guest) {
-      this.commentary.setField(this.race.runners);
+      this.callField();
       this.showcase.setField(this.field);
     }
     this.fleet?.setPlayer(this.race.player);
@@ -548,7 +687,7 @@ export class Game {
       distance: (d) => this.applyDistance(d),
       start: () => this.beginRace(),
       settings: () => this.openSettings(),
-      home: () => this.toHome(),
+      back: () => this.toHome(),
     });
   }
 
@@ -615,7 +754,7 @@ export class Game {
     this.practiceEndAt = this.elapsed;
     this.audio.roar();
     this.hud.practice.hide();
-    this.hud.messages.banner(tr('Practice complete!'), tr('{0} m in {1}s', RACE.practiceDistance, r.finishTime.toFixed(1)), 3200);
+    this.hud.messages.banner(tr('Practice complete!'), tr('{0} m in {1}s', RACE.practiceDistance, r.finishTime.toFixed(1)), 3200, 'finish');
   }
 
   /** Practice over: the field back behind the race's own start line, and Home. */
@@ -658,6 +797,7 @@ export class Game {
   /** The race screen over the camels at the start line. `announce`: with the title, not on a phone that comes in mid-race. */
   private toStart(announce = true) {
     const { hud, race, tv } = this;
+    this.soloName = savedName();
     hud.race.setup(race.runners, this.distance, tv && ((r) => this.riderName(r)));
     hud.race.racing(false);
     const st = race.standings();
@@ -674,7 +814,6 @@ export class Game {
     this.phase = 'intro';
     this.phaseT = 0;
     this.rig.setMode('gate');
-    if (this.host) race.markerVisible = !tv; // in the broadcast every rider's name is over their camel instead
     this.commentary.reset();
     this.commentary.intro();
     this.gruntAt = 0.6;
@@ -722,10 +861,10 @@ export class Game {
     this.commentary.finished(r, this.race);
     const rider = this.riderName(r);
     if (r.isPlayer && !this.tv) {
-      this.hud.messages.banner(r.place === 1 ? tr('You win!') : tr('You finished {0}', ordinal(r.place)), `${camelName(r.def)} · ${r.finishTime.toFixed(2)}s`, 2600);
+      this.hud.messages.banner(r.place === 1 ? tr('You win!') : tr('You finished {0}', ordinal(r.place)), `${camelName(r.def)} · ${r.finishTime.toFixed(2)}s`, 2600, 'finish');
     } else if (r.place === 1) {
       const time = `${r.finishTime.toFixed(2)}s`;
-      this.hud.messages.banner(tr('{0} wins', rider ?? camelName(r.def)), rider ? `${camelName(r.def)} · ${time}` : time, 2200);
+      this.hud.messages.banner(tr('{0} wins', rider ?? camelName(r.def)), rider ? `${camelName(r.def)} · ${time}` : time, 2200, 'finish');
     }
   }
 
@@ -735,7 +874,8 @@ export class Game {
     this.hud.race.show(false);
     this.hud.touch.show(false);
     const { host, race, tv } = this;
-    const order = race.finishOrder;
+    const order = race.standings(); // those still out on the course come last, by how far they got
+    order.forEach((r, i) => (r.place = i + 1));
     // the broadcast's camera goes round the camel of the best-placed rider
     if (tv) race.setPlayer(race.runners.indexOf(order.find((r) => this.riderName(r)) ?? order[0]));
     if (host) {
@@ -744,7 +884,7 @@ export class Game {
     }
     this.hud.results.show(
       order, tv ? null : race.player, this.distance,
-      { again: () => (host ? this.toLobby() : this.replay()), fresh: () => this.newField() }, host ? (r) => this.riderName(r) : undefined,
+      { again: () => (host ? this.toLobby() : this.replay()), fresh: () => this.newField(), home: () => this.goHome() }, host ? (r) => this.riderName(r) : undefined,
     );
   }
 
@@ -752,6 +892,7 @@ export class Game {
 
   /** Esc / P / the pause button: open or close pause (in a race) or settings (in the menu). */
   private togglePause() {
+    if (this.hud.ask.isOpen) return this.hud.ask.no();
     if (this.guest) return this.guest.openSettings(); // a rider's phone can't stop everyone's race
     if (this.phase === 'results') return;
     if (this.hud.settings.isOpen) return this.closeSettings();
@@ -772,7 +913,8 @@ export class Game {
         this.hud.pause.hide();
         this.openSettings();
       },
-    });
+      home: () => this.goHome(),
+    }, !!this.host);
   }
 
   private closePause() {
@@ -811,7 +953,8 @@ export class Game {
         break;
       case 'commentary':
         this.commentary.enabled = S.commentary;
-        if (!S.commentary) this.commentary.reset();
+        if (S.commentary) this.callField();
+        else this.commentary.reset();
         break;
       case 'lang':
         this.hud.setLanguage(S.lang);
@@ -832,6 +975,7 @@ export class Game {
       case 'controls':
         this.controls.use(S.controls);
         this.hud.practice.setScheme(this.scheme);
+        this.hud.menu.setControls(S.controls);
         break;
     }
     saveSettings(S);
@@ -855,31 +999,33 @@ export class Game {
     }
   }
 
-  /** Effects that differ by quality and live in Game: blob shadows (Low) and the lens flare (High). */
+  /** Too slow for this graphics level: a lower one, before or after a race. In the middle of one, the change would show as a stop. */
+  private easeGraphics() {
+    if (this.phase !== 'menu' && this.phase !== 'lobby' && this.phase !== 'results') return;
+    this.tooSlow = false;
+    if (!lowerQuality(this.settings)) return;
+    this.applyQuality();
+    this.hud.settings.sync();
+  }
+
+  /** The lens flare (High). */
   private applyQualityFx() {
-    const q = QUALITY[this.settings.quality];
-    this.blobs.mesh.visible = q.shadowMap === 0;
-    this.flare.setEnabled(q.effects);
+    const on = QUALITY[this.settings.quality].effects;
+    if (on && !this.flare) {
+      this.flare = new LensFlare(this.renderer, this.rig.camera);
+      this.scene.add(this.flare.occluder);
+    }
+    this.flare?.setEnabled(on);
   }
 
-  /** Blob shadow spots for this frame: the field, the owners' cars and, in the menu, the line-up. */
-  private updateBlobs(inMenu: boolean) {
-    if (!this.blobs.mesh.visible) return;
-    const out = this.blobSpots;
-    out.length = 0;
-    for (const r of this.race.runners) out.push({ x: r.pos.x, z: r.pos.z, yaw: r.yaw, w: 1.5, l: 3.4 });
-    for (const c of this.fleet.cars) out.push({ x: c.x, z: c.z, yaw: c.yaw, w: 2.4, l: 5.4 });
-    if (inMenu) for (const p of this.showcase.stands) out.push({ x: p.x, z: p.z, yaw: Showcase.YAW, w: 1.5, l: 3.4 });
-    this.blobs.update(out);
-  }
-
-  /** Contact shadows for this frame: the field and, in the menu, the line-up. */
+  /** Contact shadows for this frame: the camels on show and, on Low, the owners' cars. */
   private updateContact(inMenu: boolean) {
     const c = this.contact;
-    const body = !this.blobs.mesh.visible; // Low's blob shadow already darkens under the body
+    const broad = QUALITY[this.settings.quality].shadowMap === 0;
     c.begin();
-    for (const r of this.race.runners) c.add(r.model, body);
-    if (inMenu) for (const v of this.showcase.camels) c.add(v, body);
+    if (inMenu) for (const v of this.showcase.camels) c.add(v, broad);
+    else for (const r of this.race.runners) c.add(r.model, broad);
+    if (broad && this.fleet) for (const car of this.fleet.cars) c.oval(car.x, car.z, car.yaw, 2.4, 5.4);
     c.end();
   }
 
@@ -905,7 +1051,8 @@ export class Game {
     return {
       focus: this.race.player,
       runners: this.race.runners,
-      subjects: this.director.broadcast?.shot.on ?? [],
+      subjects: this.director.broadcast?.shot.on ?? this.director.around,
+      keep: this.director.broadcast ? undefined : this.director.around[0],
       leader: st[0],
       playerCar: this.fleet.playerCar,
       startZ: this.race.startZ,
@@ -920,7 +1067,6 @@ export class Game {
     const real = (now - this.last) / 1000;
     const raw = this.paused ? 0 : Math.min(0.05, Math.max(0, real));
     this.last = now;
-    this.surface.sample(real);
     this.elapsed += raw;
     this.phaseT += raw;
     const inp = this.input;
@@ -942,49 +1088,58 @@ export class Game {
     }
 
     if (!this.ready) {
-      if (this.preview) {
+      if (this.showcase?.group.visible) {
         this.showcase.update(raw, this.rig.camera, this.renderer.domElement.height);
         this.framing.update(true);
-        this.contact.begin();
-        for (const camel of this.showcase.camels) this.contact.add(camel, true);
-        this.contact.end();
-        this.renderer.render(this.preview.scene, this.rig.camera);
+        this.env.update(this.elapsed, this.showcase.focus, SHADOW_RADIUS.menu);
+        this.updateContact(true);
+        this.post.render(raw);
         document.body.classList.remove('awaiting-lineup');
       }
       inp.endFrame();
       return;
     }
 
+    this.surface.sample(real);
+    if (this.tooSlow) this.easeGraphics();
     this.applyInputs((this.phase === 'running' || this.phase === 'practice') && !this.paused);
     const { follower } = this;
     const dt = raw * (follower ? follower.rate : this.director.timeScale);
+    const inMenu = this.phase === 'menu' || this.phase === 'lobby';
+    this.race.visible = !inMenu;
     if (follower) follower.update(this.race, dt, this.race.player.input);
-    else this.race.update(dt);
+    else if (!inMenu) this.race.update(dt);
     this.sendRace(real);
     const leader = this.race.standings()[0];
     const camPos = this.rig.camera.position;
     this.fleet.update(dt, { started: this.race.started, time: this.race.time, startZ: this.race.startZ, excitement: this.director.honkEx }, this.dust, camPos, leader.pos);
     this.dust.update(dt);
 
-    const inMenu = this.phase === 'menu' || this.phase === 'lobby';
     if (inMenu) this.showcase.update(raw, this.rig.camera, this.renderer.domElement.height);
     else if (!this.paused) this.rig.update(raw, this.camContext());
-    if (!inMenu) this.updateTags(raw);
+    if (!inMenu) this.updateTags(raw, leader.dist);
     this.framing.update(inMenu);
     this.dust.setViewport(this.renderer.domElement.height, this.rig.camera.fov);
-    this.world.update(dt, this.elapsed, inMenu ? this.showcase.focus : this.rig.target, this.director.excite, SHADOW_RADIUS[this.rig.mode], camPos);
-    this.feed?.update(this.renderer, this.scene, this.race.started ? leader.pos : this.race.player.pos, this.elapsed, 6);
+    this.world.update(dt, this.elapsed, inMenu ? this.showcase.focus : this.rig.target, this.director.excite, SHADOW_RADIUS[this.rig.mode], this.rig.camera);
+    this.feed?.update(this.renderer, this.scene, this.rig.camera, inMenu ? this.showcase.focus : this.race.started ? leader.pos : this.race.player.pos, this.elapsed, 6);
 
-    this.updateBlobs(inMenu);
     this.updateContact(inMenu);
-    this.flare.update(real, this.world.env.sunDir);
+    this.flare?.update(real, this.env.sunDir);
 
     this.sounds.update(this.paused);
     if (!inMenu && !this.paused && this.phase !== 'practice') this.commentary.update(this.race);
     this.post.render(raw);
-    this.flare.render();
+    this.flare?.render();
     inp.endFrame();
   };
+
+  /** The camel selection on the keyboard: the arrows or A and D for the next camel, Enter for the big button. */
+  private selectionKeys() {
+    const { input, hud: { menu } } = this;
+    if (input.consume('ArrowRight') || input.consume('KeyD')) menu.step(1);
+    if (input.consume('ArrowLeft') || input.consume('KeyA')) menu.step(-1);
+    if (input.consume('Enter')) menu.enter();
+  }
 
   private updatePhase(raw: number) {
     const inp = this.input;
@@ -994,14 +1149,10 @@ export class Game {
         if (inp.consume('Enter') || inp.consume('Space')) this.play();
         break;
       case 'menu':
-        if (inp.consume('Enter')) this.beginRace();
-        if (inp.consume('ArrowRight') || inp.consume('KeyD')) this.hud.menu.step(1);
-        if (inp.consume('ArrowLeft') || inp.consume('KeyA')) this.hud.menu.step(-1);
-        this.audio.setCrowd(0.05);
-        break;
       case 'lobby':
-        if (inp.consume('Enter')) this.startRoom();
-        else if (this.host?.waiting && this.host.allLoaded) this.beginRace();
+        if (this.hud.menu.isOpen) this.selectionKeys();
+        else if (inp.consume('Enter')) this.startRoom();
+        if (this.host?.waiting && this.host.allLoaded) this.beginRace();
         this.audio.setCrowd(0.05);
         break;
       case 'intro':
@@ -1037,8 +1188,7 @@ export class Game {
         this.hud.race.updateStandings([p]);
         this.hud.race.updatePlayer(p, 1, this.race.distance - p.dist);
         this.hud.touch.setMode(p.mode, p.spent);
-        this.hud.practice.update(raw, { mode: p.mode, steer: p.input.steer });
-        this.race.markerVisible = this.rig.mode !== 'chase'; // the ride camera sits right behind it
+        this.hud.practice.update(raw, p.input);
         this.audio.setCrowd(p.finished ? 0.4 : 0.1);
         // ridden all the way to the line: a moment to pull up, then Home
         if (this.practiceEndAt >= 0 && this.elapsed - this.practiceEndAt > 3.5) this.endPractice();
@@ -1065,7 +1215,6 @@ export class Game {
     const { race, director } = this;
     director.update(raw, race, this.riders);
     this.hud.race.setCamLabel(tr(CAM_LABEL[this.rig.mode]));
-    this.race.markerVisible = !this.tv && this.rig.mode !== 'chase'; // the ride camera sits right behind it
 
     const st = race.standings();
     const p = race.player;
@@ -1085,7 +1234,7 @@ export class Game {
     this.audio.setCrowd(director.excite * (0.35 + 0.65 * Math.max(0, 1 - Math.abs(camZ) / 350)), 0.35);
 
     if (this.guest) return; // the host says when it's over
-    if (race.allFinished() && this.resultsAt < 0) this.resultsAt = this.elapsed + 2.5;
+    if (race.allFinished() && this.resultsAt < 0) this.resultsAt = this.elapsed + 4.5; // time to see who is who
     if (this.leaderFinishedAt > 0 && this.elapsed - this.leaderFinishedAt > 30 && this.resultsAt < 0) this.resultsAt = this.elapsed;
     if (this.resultsAt > 0 && this.elapsed >= this.resultsAt) this.showResults();
   }
