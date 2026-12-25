@@ -1,8 +1,8 @@
 import { GAME_TITLE, GAME_TITLE_AR } from '../config';
-import { canFullscreen, toggleFullscreen } from '../util/fullscreen';
+import { isTV, pageAt } from '../util/device';
+import { canFullscreen, enterFullscreen, toggleFullscreen } from '../util/fullscreen';
 import { $, icon, show } from './dom';
 import { CROWN, GAMEPAD } from './mpArt';
-import { TriviaCard } from './TriviaCard';
 
 export interface HomeHandlers {
   /** Single player: straight to the camel selection. */
@@ -51,29 +51,22 @@ export class HomeView {
     </div>
   </div>
   <div class="orbit-mark"><img src="${import.meta.env.BASE_URL}ui/orbit-home.svg" alt="Orbit Originals" /></div>
-  ${TriviaCard.template}
 </div>`;
-
-  readonly trivia = new TriviaCard();
 
   get isOpen() {
     return !$('home').classList.contains('hidden');
-  }
-
-  /** The player is still looking at this screen: nothing chosen yet, and no panel of it open. */
-  get isIdle() {
-    return this.isOpen && !$('home').inert && $('home-multi').classList.contains('hidden');
   }
 
   show(on: HomeHandlers) {
     $<HTMLButtonElement>('btn-play').onclick = on.play;
     // Multiplayer: each role is one button that goes straight there
     $<HTMLButtonElement>('btn-role-host').onclick = () => {
+      if (isTV()) enterFullscreen(); // from this press, as browsers want it: a TV shows the race and nothing else
       show('home-multi', false);
       on.host();
     };
     // this device rides: the rider's page asks for a name and the room ID
-    $<HTMLButtonElement>('btn-role-player').onclick = () => location.assign(`${location.pathname}?join=`);
+    $<HTMLButtonElement>('btn-role-player').onclick = () => location.assign(pageAt('join='));
     $<HTMLButtonElement>('btn-multi').onclick = () => show('home-multi', true);
     $<HTMLButtonElement>('btn-multi-back').onclick = () => show('home-multi', false);
     $<HTMLButtonElement>('btn-practice').onclick = on.practice;
@@ -84,7 +77,6 @@ export class HomeView {
   }
 
   hide() {
-    this.trivia.hide();
     show('home-multi', false);
     show('home', false);
   }

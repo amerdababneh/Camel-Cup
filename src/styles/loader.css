@@ -10,7 +10,11 @@
   background: #7fb6ec;
   z-index: 20;
 }
-#ld-back { margin-top: 28px; }
+#ld-back { margin-top: 20px; }
+/* "Did you know…?": a fact to read while the race loads */
+.fact-box { width: 100%; margin-top: 22px; text-align: center; color: #fff; text-shadow: var(--shadow-text); }
+.fact-box b { font: 800 19px/1.2 var(--font); color: var(--gold-hi); }
+.fact-box p { margin: 6px 0 0; font: 600 18px/1.4 var(--font); text-wrap: balance; }
 #ui.opening .home-modes { opacity: 0.65; }
 #ui.opening .home-modes::before {
   content: '';
@@ -79,5 +83,8 @@
   .ld-center .logo-img { width: min(60vw, 55vh); }
   .ld-center .logo-img.ar { width: min(70vw, 80vh); }
   .ld-bar { margin-top: 12px; }
-  #ld-back { margin-top: 14px; }
+  #ld-back { margin-top: 10px; }
+  .fact-box { margin-top: 10px; }
+  .fact-box b { font-size: 15px; }
+  .fact-box p { margin-top: 2px; font-size: 14px; line-height: 1.3; }
 }

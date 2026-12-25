@@ -1,5 +1,6 @@
 import { RACE } from '../config';
 import { lang, tr } from '../i18n/locale';
+import { codeOf } from '../input/keys';
 import { maxSpeedKmh, maxStamina, type CamelDef } from '../race/field';
 import type { Controls } from '../settings';
 import { arabicDigits } from '../util/format';
@@ -85,23 +86,13 @@ export class MenuView {
   private last: { field: CamelDef[]; selected: number; distance: number; on: MenuHandlers; room: RoomSelection | null } | null = null;
   private swipeBound = false;
   private percent = 0;
-  private startQueued = false;
-
-  get queued() { return this.startQueued; }
 
   get isOpen() { return !$('menu').classList.contains('hidden'); }
-
-  setQueued(value: boolean) {
-    if (value === this.startQueued) return;
-    this.startQueued = value;
-    this.paintStart();
-  }
 
   setProgress(fraction: number) {
     const percent = Math.min(100, Math.floor(fraction * 100));
     if (percent <= this.percent) return;
     this.percent = percent;
-    if (percent === 100) this.startQueued = false;
     if (this.isOpen) this.paintStart();
   }
 
@@ -139,11 +130,11 @@ export class MenuView {
     const pct = lang() === 'ar' ? arabicDigits(this.percent) + '٪' : this.percent + '%';
     button.classList.toggle('is-loading', loading);
     button.style.setProperty('--progress', this.percent + '%');
-    button.querySelector('use')!.setAttribute('href', room ? '#i-camel' : this.queued ? '#i-x' : '#i-flag');
+    button.querySelector('use')!.setAttribute('href', room ? '#i-camel' : '#i-flag');
     button.disabled = !!this.rider;
-    $('race-action').textContent = tr(this.rider ? 'Taken' : room ? 'Select' : this.queued ? 'Cancel' : 'Race!');
+    $('race-action').textContent = tr(this.rider ? 'Taken' : room ? 'Select' : 'Race!');
     $('race-percent').textContent = loading ? pct : '';
-    button.title = loading ? tr(this.queued ? 'Cancel automatic start' : 'Start when ready') : '';
+    button.title = loading ? tr('Start when ready') : '';
   }
 
   show(field: CamelDef[], selected: number, distance: number, on: MenuHandlers, room: RoomSelection | null = null) {
@@ -178,7 +169,7 @@ export class MenuView {
     // One that was clicked lets go of the keyboard: Enter goes on to start the race.
     const menu = $('menu');
     menu.onkeydown = (e) => {
-      if (e.code !== 'Enter' || !(e.target instanceof HTMLButtonElement)) return;
+      if (codeOf(e) !== 'Enter' || !(e.target instanceof HTMLButtonElement)) return;
       e.stopPropagation();
       if (e.repeat) e.preventDefault();
     };
@@ -192,7 +183,6 @@ export class MenuView {
 
   hide() {
     show('menu', false);
-    this.setQueued(false);
   }
 
   /** Next / previous camel (wraps round). */

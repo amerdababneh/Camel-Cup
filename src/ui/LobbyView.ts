@@ -3,6 +3,7 @@ import { RACE } from '../config';
 import { lang, tr } from '../i18n/locale';
 import { loadingRiders, type SeatView } from '../net/protocol';
 import { arabicDigits } from '../util/format';
+import { canFullscreen, toggleFullscreen } from '../util/fullscreen';
 import { $, escapeHtml, icon, segmented, show } from './dom';
 import { CAMEL, COPY, PENCIL } from './mpArt';
 
@@ -32,6 +33,7 @@ export class LobbyView {
     <div class="menu-top-left"></div>
     <div class="menu-top-right">
       <div class="dist-pill"><span class="dp-label">Distance</span><div class="seg" id="lobby-dist"></div></div>
+      <button class="round-btn" id="lobby-full" aria-label="Full screen">${icon('i-expand')}</button>
       <button class="round-btn" id="lobby-settings" aria-label="Settings">${icon('i-gear')}</button>
     </div>
   </header>
@@ -84,6 +86,8 @@ export class LobbyView {
     this.on = on;
     $('lobby-back').onclick = on.back;
     $('lobby-settings').onclick = on.settings;
+    $('lobby-full').onclick = () => toggleFullscreen();
+    show('lobby-full', canFullscreen());
     $('lobby-start').onclick = on.start;
     const play = $<HTMLInputElement>('lobby-play');
     play.onchange = () => on.plays(play.checked);

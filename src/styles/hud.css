@@ -171,7 +171,10 @@
 /* course strip: gold fill to the player's camel, dots for the field, chequered flag at the end */
 .course { position: relative; width: 100%; height: 34px; }
 .co-line { position: absolute; left: 0; right: 26px; top: 14px; height: 8px; border-radius: 999px; background: rgba(13, 60, 120, 0.75); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); overflow: hidden; }
-.co-line i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); transform: translateX(-100%); will-change: transform; }
+/* the green zone: from where a sprint lasts to the line */
+.co-sprint { position: absolute; inset: 0; background: linear-gradient(180deg, var(--green-hi), var(--green) 60%, var(--green-lo)); will-change: transform; }
+.hud.tv .co-sprint { display: none; }
+.co-line i { position: relative; display: block; height: 100%; border-radius: 999px; background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo)); transform: translateX(-100%); will-change: transform; }
 .co-dots { position: absolute; left: 0; right: 26px; top: 0; bottom: 0; }
 /* each dot rides on a layer as wide as the strip, so sliding the layer by a percentage slides the dot along the strip */
 .co-dots > span { position: absolute; inset: 0; will-change: transform; }
@@ -575,3 +578,20 @@
   .pd-arrow.to-l, .pd-arrow.to-r { width: 106px; }
   .pd-moves.drift { --reach: 36px; }
 }
+
+/* the stamina logo: the bar swells and glows as it fills */
+.stamina-pill.boost { animation: stamina-boost 0.55s ease-in-out 3; }
+@keyframes stamina-boost { 50% { scale: 1.14; box-shadow: 0 0 26px 8px #7dff8a; } }
+
+/* the practice run's stamina step: the race as a plan, pace then sprint, with the camel on it; the real bars light up along with it */
+.pt-plan { display: none; position: relative; width: 88%; height: 30px; margin: 6px 0 4px; }
+.practice.stamina .pt-plan { display: flex; }
+.practice.stamina .pt-meter { display: none; }
+.pt-plan span { display: grid; place-items: center; min-width: 0; overflow: hidden; font: 800 14px/1 var(--font); text-transform: uppercase; color: #fff; text-shadow: var(--shadow-text); }
+.pp-pace { flex: none; border-radius: 99px 0 0 99px; background: linear-gradient(180deg, #58b4ff, #1f74d8); }
+.pp-sprint { flex: 1; border-radius: 0 99px 99px 0; background: linear-gradient(180deg, var(--green-hi), var(--green) 55%, var(--green-lo)); }
+.practice.early .pp-pace { background: linear-gradient(180deg, #ff8b7e, var(--red)); }
+.pt-plan i { position: absolute; top: -4px; width: 38px; height: 38px; margin-left: -19px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: radial-gradient(circle at 50% 30%, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); box-shadow: 0 0 0 2.5px #fff; }
+.pt-plan svg { width: 25px; height: 25px; }
+.hud[data-coach] .stamina-pill, .hud[data-coach] .co-line { animation: coach-bar 1s ease-in-out infinite alternate; }
+@keyframes coach-bar { to { box-shadow: 0 0 0 3px #fff, 0 0 18px 5px #7dff8a; } }

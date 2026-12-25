@@ -20,7 +20,7 @@ import { Crowd, pickThobe, type CrowdSpot, type CrowdUniforms } from '../people/
 import type { PersonAsset } from '../people/PeopleAsset';
 import { Performers } from '../people/Performers';
 import { QUALITY, type Quality } from '../settings';
-import { Z0, Z1, buildSurfaces, distanceSigns, finishGantry, finishLine, hoardings, rails, startGate } from './course';
+import { Z0, Z1, buildSurfaces, distanceSigns, finishGantry, finishLine, rails, startGate } from './course';
 import type { Environment } from './environment';
 import { billboards } from './billboards';
 import { farRanges } from './ranges';
@@ -91,7 +91,7 @@ export async function buildWorld(
   await step(0.85);
   const { objects: railObjects, posts } = rails();
   const still = new Group(); // built from many small parts, merged below
-  still.add(...railObjects, finishGantry(), finishLine(), ...hoardings(), ...distanceSigns());
+  still.add(...railObjects, finishGantry(), finishLine(), ...distanceSigns());
   const gate = startGate();
   root.add(gate.group);
 

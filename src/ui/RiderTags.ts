@@ -42,9 +42,9 @@ const EDGE = 10;
 
 /**
  * A name is at its full size over a camel this tall (a share of the screen's height). With distance it shrinks along with the
- * camel, down to the smallest that can still be read (px), and over a camel too far away to make out there is none.
+ * camel, down to the smallest that can still be read (px).
  */
-const SIZE = { full: 0.16, none: 0.015, smallest: 12 } as const;
+const SIZE = { full: 0.16, smallest: 12 } as const;
 
 /** These lie over the names: a name that gets behind one of them is left out until it is clear again. */
 const OVER = '.hud-tl > *, .stamina-pill, .course, .hud-tr';
@@ -55,12 +55,10 @@ export class RiderTags {
 
   private readonly tags = new Map<CamelDef, Placed>();
   private screen = 0;
-  private opacity = 1;
   private over: DOMRect[] = [];
 
-  /** Called every frame with the camels in the picture. `opacity`: of all the names together. */
-  update(camels: RiderTag[], dt = 0, opacity = 1) {
-    if (opacity !== this.opacity) $('rider-tags').style.opacity = String((this.opacity = opacity));
+  /** Called every frame with the camels in the picture. */
+  update(camels: RiderTag[], dt = 0) {
     for (const [def, t] of this.tags) {
       if (camels.some((r) => r.def === def)) continue;
       t.el.remove();
@@ -98,15 +96,14 @@ export class RiderTags {
       const top = bottom - height;
       const left = x - width / 2;
       t.el.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) scale(${scale.toFixed(3)})`;
-      const far = r.size < SIZE.none;
-      t.el.classList.toggle('out', far || this.over.some((b) => left < b.right && left + width > b.left && top < b.bottom && bottom > b.top));
+      t.el.classList.toggle('out', this.over.some((b) => left < b.right && left + width > b.left && top < b.bottom && bottom > b.top));
       // only what changes is written: the stem's length is a repaint, moving the tag is not
       const stem = Math.max(0, Math.round((r.y * h - bottom) / scale));
       if (stem !== t.stem) t.el.style.setProperty('--stem', `${(t.stem = stem)}px`);
       const z = camels.length - done.length; // a stem passes behind the names before it
       if (z !== t.z) t.el.style.zIndex = String((t.z = z));
       t.el.classList.toggle('away', r.away);
-      if (!far) done.push({ x, y, width, height });
+      done.push({ x, y, width, height });
     }
   }
 

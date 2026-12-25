@@ -2,17 +2,17 @@ import { tr } from '../i18n/locale';
 import type { Gesture } from '../input/TwoFinger';
 import type { PlayerInput } from '../input/PlayerInput';
 import type { Controls } from '../settings';
-import { $, segmented, show } from './dom';
+import { $, icon, segmented, show } from './dom';
 import type { SwipeGuide } from './SwipeGuide';
 
 /** How the player rides: two fingers on the screen, the PACE / RUN buttons, or a keyboard. */
 export type Scheme = 'fingers' | 'buttons' | 'keys';
 
-type Step = 'run' | 'pace' | 'drift' | 'done';
-const STEPS: Step[] = ['run', 'pace', 'drift'];
+type Step = 'run' | 'pace' | 'drift' | 'stamina' | 'done';
+const STEPS: Step[] = ['run', 'pace', 'drift', 'stamina'];
 
 /** What each step asks, per way of riding. */
-const TEXT: Record<Exclude<Step, 'done'>, Record<Scheme, [string, string]>> = {
+const TEXT: Record<Exclude<Step, 'done' | 'stamina'>, Record<Scheme, [string, string]>> = {
   run: {
     fingers: ['Swipe down with two fingers, left then right', 'Keep swiping in turn: faster swipes, faster run'],
     buttons: ['Hold Sprint to run', 'Your stamina drains while you sprint'],
@@ -30,9 +30,16 @@ const TEXT: Record<Exclude<Step, 'done'>, Record<Scheme, [string, string]>> = {
   },
 };
 
+/** The stamina step is the same for all: pace up to the green part of the course strip, then sprint. */
+const STAMINA = {
+  save: ['Make your stamina last', 'Pace until the green zone on the course bar'],
+  early: ['Too early! Ease back to Pace', 'Sprinting now shrinks your green zone'],
+  go: ['Green zone: sprint now!', 'From here your stamina lasts to the finish'],
+} as const;
+
 /**
- * The practice run (GDD): the camel runs alone up a short course while a card teaches run, pace and drift
- * for the way this screen is ridden. Each step ends when the player has done it; Skip skips the lessons.
+ * The practice run (GDD): the camel runs alone up a short course while a card teaches run, pace, drift and how to spread
+ * the stamina, for the way this screen is ridden. Each step ends when the player has done it; Skip skips the lessons.
  * Then the card says to ride on to the finish line and steps aside (the game ends the run at the line).
  */
 export class PracticeView {
@@ -42,8 +49,12 @@ export class PracticeView {
   <p class="pt-step" id="pt-step"></p>
   <p class="pt-sub" id="pt-sub"></p>
   <div class="pt-keys" id="pt-keys"></div>
+  <div class="pt-plan" dir="ltr">
+    <span class="pp-pace" id="pp-pace"><b></b></span><span class="pp-sprint"><b></b></span>
+    <i id="pp-me">${icon('i-camel')}</i>
+  </div>
   <div class="pt-meter"><i id="pt-meter"></i></div>
-  <div class="pt-dots" id="pt-dots"><i></i><i></i><i></i></div>
+  <div class="pt-dots" id="pt-dots"><i></i><i></i><i></i><i></i></div>
   <div class="pt-foot"><div class="seg pt-choice hidden" id="pt-choice"></div><button class="pt-skip" id="pt-skip">Skip</button></div>
 </div>`;
 
@@ -51,6 +62,10 @@ export class PracticeView {
   private step: Step = 'run';
   private progress = 0;
   private hold = 0;
+  /** In the stamina step: the green zone is reached. */
+  private green = false;
+  /** Sprinting before it. */
+  private early = false;
   private pick: (c: Controls) => void = () => {};
 
   constructor(private readonly guide: SwipeGuide) {}
@@ -77,6 +92,7 @@ export class PracticeView {
 
   hide() {
     show('practice', false);
+    delete $('hud').dataset.coach;
     this.guide.hide();
     delete $('touch').dataset.coach;
   }
@@ -89,13 +105,28 @@ export class PracticeView {
     else if (this.step === 'drift' && g === 'drift') this.advance(0.5);
   }
 
-  /** Every frame while the practice runs, with what the rider is doing. */
-  update(dt: number, s: PlayerInput) {
+  /** Every frame while the practice runs, with what the rider is doing. `at`: the share of the course run; `from`: where a sprint begins to last to the line. */
+  update(dt: number, s: PlayerInput, at: number, from: number) {
     if (!this.active) return;
     if (this.step === 'done') {
       // the lessons are over: leave the card up a moment, then clear the view for the ride to the line
       this.hold += dt;
       if (this.hold > 3) this.hide();
+      return;
+    }
+    if (this.step === 'stamina') {
+      // the plan on the card, live: how much of the course to pace and how much to sprint
+      if (!this.green) $('pp-pace').style.width = `${(from * 100).toFixed(1)}%`;
+      $('pp-me').style.left = `${(Math.min(1, at) * 100).toFixed(1)}%`;
+      const green = this.green || from <= at;
+      const early = !green && s.mode === 'sprint';
+      if (green !== this.green || early !== this.early) {
+        this.green = green;
+        this.early = early;
+        this.paint();
+        this.demo();
+      }
+      if (this.green && s.mode === 'sprint') this.advance(dt / 1.5);
       return;
     }
     if (this.scheme === 'fingers') return; // gestures move it on
@@ -121,6 +152,7 @@ export class PracticeView {
     this.step = step;
     this.progress = 0;
     this.hold = 0;
+    this.green = this.early = false;
     $('pt-meter').style.width = '0%';
     $('practice').classList.toggle('done', step === 'done');
     const dots = $('pt-dots').children;
@@ -134,9 +166,13 @@ export class PracticeView {
    * and the real buttons of this step pulse (PACE, RUN, the arrows).
    */
   private demo() {
-    const { step, scheme } = this;
+    const { scheme } = this;
+    const step = this.step === 'stamina' ? (this.green ? 'run' : 'pace') : this.step;
     $('pt-keys').innerHTML = '';
     this.guide.hide();
+    // the stamina bar and the green zone themselves light up with the plan
+    if (this.step === 'stamina') $('hud').dataset.coach = this.green ? 'sprint' : 'pace';
+    else delete $('hud').dataset.coach;
     if (step === 'done') {
       delete $('touch').dataset.coach;
       return;
@@ -150,10 +186,15 @@ export class PracticeView {
   }
 
   private paint() {
-    const [head, sub] = this.step === 'done' ? ["You're ready!", 'Ride on to the finish line'] : TEXT[this.step][this.scheme];
+    const [head, sub] = this.step === 'done' ? ["You're ready!", 'Ride on to the finish line'] : this.step === 'stamina' ? STAMINA[this.green ? 'go' : this.early ? 'early' : 'save'] : TEXT[this.step][this.scheme];
     $('pt-step').textContent = tr(head);
     $('pt-sub').textContent = tr(sub);
     $('pt-skip').textContent = tr('Skip');
+    const card = $('practice');
+    card.classList.toggle('stamina', this.step === 'stamina');
+    card.classList.toggle('early', this.early);
+    card.querySelector('.pp-pace b')!.textContent = tr('Pace');
+    card.querySelector('.pp-sprint b')!.textContent = tr('Sprint');
     show('pt-choice', this.scheme !== 'keys' && this.step !== 'done');
     segmented<Controls>(
       $('pt-choice'), ['fingers', 'easy'], this.scheme === 'fingers' ? 'fingers' : 'easy',

@@ -8,6 +8,8 @@ export interface ResultsHandlers {
   /** What comes next, which a rider's phone has no say in: with neither, it waits for the host. */
   again?(): void;
   fresh?(): void;
+  /** Back on a TV's remote: the screen before the race. */
+  back?(): void;
 }
 
 /** A line of the result: a `Runner`, or what the host sent about it. */
@@ -28,6 +30,7 @@ export class ResultsView {
       </table>
     </div>
     <div class="res-foot">
+      <p class="res-tip hidden" id="res-tip">Tip: watch your stamina against the distance left, and save your sprint for the finish.</p>
       <p class="res-wait hidden" id="res-wait">Waiting for the next race…</p>
       <div class="sheet-buttons" id="res-buttons"><button class="btn primary" id="btn-again">Race again</button><button class="btn" id="btn-new">New field</button><button class="btn" id="btn-res-home">Home</button></div>
     </div>
@@ -60,6 +63,7 @@ export class ResultsView {
     show('btn-again', !!again);
     show('btn-new', !!fresh);
     show('res-wait', !again);
+    show('res-tip', !!player && player.place > 1);
     $('btn-again').onclick = again;
     $('btn-new').onclick = fresh;
     $('btn-res-home').onclick = on.home;
@@ -68,6 +72,11 @@ export class ResultsView {
 
   hide() {
     show('results', false);
+  }
+
+  /** Back on a TV's remote. */
+  back() {
+    this.last?.[3].back?.();
   }
 
   /** Redraw in the current language if open. */

@@ -11,9 +11,11 @@ import { $, icon, show } from '../ui/dom';
 import { Hud } from '../ui/Hud';
 import { PENCIL } from '../ui/mpArt';
 import { bindNameField, nameInput } from '../ui/nameField';
+import { isTV, pageAt } from '../util/device';
 import { canFullscreen } from '../util/fullscreen';
 import { NAME_KEY, load, store } from '../util/storage';
 import { allowSleep, keepAwake } from '../util/wakeLock';
+import { factBox, newFact } from '../ui/fact';
 import { FlatRace } from './FlatRace';
 import { PadSession, type FailReason, type PadStatus } from './PadSession';
 
@@ -87,6 +89,7 @@ export class Pad implements GuestPage {
   </section>
 
   <div class="pad-load" id="pad-load"><p id="pad-load-t"></p><div class="pad-bar"><i id="pad-load-bar"></i></div></div>
+  ${factBox('pad-fact')}
 </div>
 <div id="pad-hud"></div>
 <p class="pad-help hidden" id="pad-help"></p>
@@ -147,6 +150,7 @@ export class Pad implements GuestPage {
     this.applyLang();
     // straight from the QR with a name already saved: the name field is all that's left
     $<HTMLInputElement>(code ? 'pad-name' : 'pad-code').focus();
+    if (isTV()) void import('../ui/Remote').then(({ Remote, RIDER_SCREENS }) => new Remote(RIDER_SCREENS));
     void this.loadRace();
   }
 
@@ -190,6 +194,10 @@ export class Pad implements GuestPage {
     const pct = `${Math.round(this.loaded * 100)}%`;
     const riding = this.screen === 'race';
     show('pad-load', this.screen !== 'join' && this.loaded < 1);
+    // a fact to read while picking a camel, until the race is there
+    const waiting = this.screen === 'pick' && this.loaded < 1;
+    if (waiting && !$('pad-fact').textContent) newFact('pad-fact');
+    $('pad-fact').parentElement!.classList.toggle('hidden', !waiting);
     $('pad-load-t').textContent = tr(riding ? 'The race picture is still loading ({0}). You can already ride.' : 'Loading the race: {0}', pct);
     $('pad-load-bar').style.width = pct;
   }
@@ -415,7 +423,7 @@ export class Pad implements GuestPage {
 
   /** The game's own home, where a race alone or another room can start. */
   private home() {
-    location.assign(location.pathname);
+    location.assign(pageAt());
   }
 
   /** Home from inside a room: gives the camel back, so it is asked first. */
@@ -464,6 +472,7 @@ export class Pad implements GuestPage {
     for (const id of ['pad-name', 'pad-rename']) $<HTMLInputElement>(id).placeholder = tr('Enter your name');
     this.drawControls();
     this.drawPick();
+    $('pad-fact').textContent = ''; // said again in the new language
     this.drawLoading();
     this.drawStatus();
   }

@@ -41,6 +41,11 @@ export const RACE = {
   sprintCost: 1.1,
   /** Stamina won back per second at Pace in a 1200 m race (scaled with the race's drain), before capacity divides it. */
   paceRecovery: 0.003,
+  /**
+   * A camel that has sprinted early, and so has this much less stamina than steady pacing would have left it, wins stamina back
+   * at Pace: `rate` a second in a 1200 m race (in proportion at others), up to that mark.
+   */
+  recovery: { behind: 0.08, rate: 0.004 },
   /** After running out, sprint unlocks again at this much stamina. */
   spentRecover: 0.2,
   /**

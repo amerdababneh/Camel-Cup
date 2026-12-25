@@ -247,16 +247,6 @@ export function bannerTexture(latin: string, arabic: string, bg: string): Canvas
   return toTexture(c, false);
 }
 
-/** Trackside hoarding with a geometric pattern (no brands). */
-export function boardTexture(bg: string, fg: string): CanvasTexture {
-  const [c, g] = makeCanvas(512, 128);
-  starPattern(g, 0, 0, 512, 128, 64, bg, fg, 0.9);
-  g.fillStyle = fg;
-  g.fillRect(0, 0, 512, 8);
-  g.fillRect(0, 120, 512, 8);
-  return toTexture(c, false);
-}
-
 /** Red/white bands for the start booms. */
 export function stripeTexture(): CanvasTexture {
   const [c, g] = makeCanvas(256, 16);

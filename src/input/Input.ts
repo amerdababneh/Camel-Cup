@@ -1,3 +1,4 @@
+import { codeOf } from './keys';
 import type { PlayerInput, RunMode } from './PlayerInput';
 import type { TwoFinger } from './TwoFinger';
 
@@ -19,7 +20,10 @@ export function readTouch(touch: TouchState, fingers: TwoFinger | null) {
   return { mode, steer, drive } as const;
 }
 
-/** Keyboard + on-screen buttons. Hold W/↑ or Space to sprint, S/↓ to pace, A/D or ←/→ to drift. */
+/**
+ * Keyboard + on-screen buttons. Hold W/↑ or Space to sprint, S/↓ to pace, A/D or ←/→ to drift.
+ * On the screens around a ride the arrows move the focus and don't get here (see ui/Remote).
+ */
 export class Input {
   private held = new Set<string>();
   private pressed = new Set<string>();
@@ -32,11 +36,12 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement && e.target.type !== 'checkbox') return; // typing a name
       const pressable = e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement; // Space presses a button or a switch
-      if (GAME_KEYS.has(e.code) && !(pressable && e.code === 'Space')) e.preventDefault();
-      if (!e.repeat) this.pressed.add(e.code);
-      this.held.add(e.code);
+      const code = codeOf(e);
+      if (GAME_KEYS.has(code) && !(pressable && code === 'Space')) e.preventDefault();
+      if (!e.repeat) this.pressed.add(code);
+      this.held.add(code);
     });
-    addEventListener('keyup', (e) => this.held.delete(e.code));
+    addEventListener('keyup', (e) => this.held.delete(codeOf(e)));
     addEventListener('blur', () => this.held.clear());
   }
 

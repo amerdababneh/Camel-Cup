@@ -1,4 +1,4 @@
-import { isTablet, isTouchDevice, isWeakPhone } from './util/device';
+import { isTablet, isTouchDevice, isTV, isWeakPhone } from './util/device';
 import { load, store } from './util/storage';
 
 /** Player settings, kept in localStorage between visits (same options as Shabra-Qamar). */
@@ -89,12 +89,14 @@ export function loadSettings(): Settings {
 
 /**
  * The graphics level to start on when the player hasn't picked one: what this device turned out to manage last time, else
- * Low on a weak phone and High on everything else. A tablet starts on High every time.
+ * Low on a weak phone and High on everything else. A tablet starts on High every time, a TV on Low: their chips are far
+ * behind their screens.
  */
 export function startQuality(s: Settings) {
   if (s.qualityPicked) return;
   const known = load(LEVEL_KEY) as Quality;
-  if (isTablet()) s.quality = 'high';
+  if (isTV()) s.quality = 'low';
+  else if (isTablet()) s.quality = 'high';
   else if (QUALITIES.includes(known)) s.quality = known;
   else keepLevel(s, isWeakPhone() ? 'low' : 'high');
 }

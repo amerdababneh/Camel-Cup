@@ -5,6 +5,7 @@ import { RACE, TRACK, latToX } from '../config';
 import { clamp } from '../util/parts';
 import { NO_INPUT, type PlayerInput, type RunMode } from '../input/PlayerInput';
 import { cruiseEffort, sprintShare, type CamelDef } from './field';
+import { BOOST, onBoost, pickBoost } from './boost';
 
 export type { PlayerInput } from '../input/PlayerInput';
 
@@ -26,6 +27,8 @@ export class Runner {
   mode: RunMode | null = null;
   /** Out of stamina: sprint is locked until it recovers. */
   spent = false;
+  /** Has had its stamina logo this race. */
+  boosted = false;
   laneCooldown = 0;
   /** The riding assist is moving the player's camel out from behind a slower one. */
   assisting = false;
@@ -59,7 +62,13 @@ export class Runner {
 }
 
 /** Effort at Pace: just under this camel's own cruising speed (a stayer cruises nearer its top speed than a sprinter does). */
-const paceEffort = (d: CamelDef) => cruiseEffort(d) - RACE.paceBelowCruise;
+export const paceEffort = (d: CamelDef) => cruiseEffort(d) - RACE.paceBelowCruise;
+
+/** The share of its stamina a camel spends for each metre at a steady Pace. */
+export const paceUse = (d: CamelDef, distance: number) => {
+  const f = paceEffort(d);
+  return ((RACE.drain * (f - 0.75) ** 2 - RACE.paceRecovery * 1200) / distance / d.stamina) / (f * d.topSpeed);
+};
 
 /** First to last: those home in the order they finished, then by distance run. */
 export const rank = <T extends Pick<Runner, 'finished' | 'place' | 'dist'>>(runners: T[]): T[] =>
@@ -78,12 +87,16 @@ export class Race {
   started = false;
   /** The practice run: only ridden camels move, and stamina never runs out. */
   practice = false;
+  /** This race's stamina logo: the host's pick, on a phone too. */
+  boost = pickBoost();
   finishOrder: Runner[] = [];
   onFootfall?: (r: Runner, count: number) => void;
   /** A runner starts sprinting (the owner's car sounds its horn). */
   onSprint?: (r: Runner) => void;
   /** A camel ran out of stamina. */
   onSpent?: (r: Runner) => void;
+  /** A camel ran over a stamina logo. */
+  onBoost?: (r: Runner) => void;
   onFinish?: (r: Runner) => void;
   private drainK = 0.3;
 
@@ -135,6 +148,7 @@ export class Race {
     this.time = 0;
     this.started = false;
     this.finishOrder = [];
+    this.boost = pickBoost();
     this.dust.clear();
     this.runners.forEach((r, i) => {
       r.dist = -0.4;
@@ -144,6 +158,7 @@ export class Race {
       r.effort = 0;
       r.mode = null;
       r.spent = false;
+      r.boosted = false;
       r.finished = false;
       r.finishTime = 0;
       r.place = 0;
@@ -331,6 +346,8 @@ export class Race {
     let use = (this.drainK * over * over) / d.stamina;
     if (r.mode === 'sprint') use *= RACE.sprintCost;
     else if (!r.finished) use -= (RACE.paceRecovery * this.drainK) / (RACE.drain / 1200) / d.stamina;
+    const steady = 1 - paceUse(d, this.distance) * r.dist; // what steady pacing would have left by here
+    if (r.mode === 'pace' && !r.finished && r.energy < steady - RACE.recovery.behind) use = Math.min(use, (-RACE.recovery.rate * 1200) / this.distance);
     r.energy = clamp(r.energy - dt * use, 0, 1);
     if (!r.spent && r.energy <= 0) {
       r.spent = true;
@@ -349,6 +366,13 @@ export class Race {
     }
     r.lateral = clamp(r.lateral, MIN_LAT, MAX_LAT);
     r.dist += r.speed * dt;
+
+    if (!r.boosted && !this.practice && onBoost(this.boost, r.dist, r.lateral, this.distance)) {
+      r.boosted = true;
+      r.energy = Math.min(1, r.energy + BOOST.restore);
+      if (r.energy >= RACE.spentRecover) r.spent = false;
+      this.onBoost?.(r);
+    }
   }
 
   private resolveContacts() {

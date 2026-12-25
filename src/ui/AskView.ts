@@ -1,4 +1,5 @@
 import { tr } from '../i18n/locale';
+import { codeOf } from '../input/keys';
 import { $, show } from './dom';
 
 /** A question over everything else, asked before something that can't be taken back. */
@@ -32,7 +33,7 @@ export class AskView {
     $('ask-no').onclick = () => this.no();
     // Enter answers the question and nothing behind it; Esc goes on to the game, which calls `no`
     $('ask').onkeydown = (e) => {
-      if (e.code !== 'Escape') e.stopPropagation();
+      if (codeOf(e) !== 'Escape') e.stopPropagation();
     };
     show('ask', true);
     $('ask-no').focus();

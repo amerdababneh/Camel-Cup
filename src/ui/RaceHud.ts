@@ -46,7 +46,7 @@ export class RaceHud {
       <div class="sp-bar"><span><i id="pl-energy"></i></span></div>
     </div>
     <div class="course">
-      <div class="co-line"><i id="co-fill"></i></div>
+      <div class="co-line"><b class="co-sprint" id="co-sprint"></b><i id="co-fill"></i></div>
       <div class="co-dots" id="pr-dots"></div>
       <span class="co-flag">${icon('i-flag')}</span>
     </div>
@@ -142,7 +142,10 @@ export class RaceHud {
     this.text('pl-togo', String(Math.max(0, Math.ceil(remaining))));
   }
 
-  updatePlayer(p: HudRunner, place: number, remaining: number) {
+  /** `sprintFrom`: metres from the start where the stamina begins to last to the line; the course strip is green from there on. */
+  updatePlayer(p: HudRunner, place: number, remaining: number, sprintFrom: number) {
+    const zone = `translateX(${((sprintFrom / this.distance) * 100).toFixed(1)}%)`;
+    if (this.changes('zone', zone)) $('co-sprint').style.transform = zone;
     this.text('pl-pos', String(place));
     this.text('pl-ord', ordinalSuffix(place));
     const e = Math.max(0, p.energy);
@@ -177,6 +180,14 @@ export class RaceHud {
   private fill(id: string, f: number) {
     const x = `translateX(${(Math.min(1, f) * 100 - 100).toFixed(1)}%)`;
     if (this.changes(id, x)) $(id).style.transform = x;
+  }
+
+  /** The stamina bar flashes as it fills. */
+  boost() {
+    const pill = $('stamina-pill');
+    pill.classList.remove('boost');
+    void pill.offsetWidth; // restart the animation
+    pill.classList.add('boost');
   }
 
   /** A state of the stamina bar. */

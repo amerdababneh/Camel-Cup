@@ -2,7 +2,8 @@ import { CamelAudio } from './audio/CamelAudio';
 import { tr } from './i18n/locale';
 import { loadSettings } from './settings';
 import { Hud, type HomeHandlers } from './ui/Hud';
-import { isTouchDevice } from './util/device';
+import { hostScreens, Remote } from './ui/Remote';
+import { isTouchDevice, isTV } from './util/device';
 import { nextFrame } from './util/nextFrame';
 
 /** Mount the interactive home before downloading Three.js or creating a WebGL context. */
@@ -11,6 +12,8 @@ export function boot(ui: HTMLElement) {
   const hud = new Hud(ui);
   hud.setLanguage(settings.lang);
   document.body.classList.toggle('touch-ui', isTouchDevice());
+  document.body.classList.toggle('tv-ui', isTV());
+  if (!isTouchDevice()) new Remote(hostScreens(hud));
   const audio = new CamelAudio();
   audio.setVolumes(settings.ambience, settings.sfx);
   audio.setMuted(settings.muted);
@@ -29,9 +32,6 @@ export function boot(ui: HTMLElement) {
     play: () => choose('play'), host: () => choose('host'),
     practice: () => choose('practice'), settings: () => choose('settings'),
   });
-  // two seconds in, a fact about camels, unless the player has opened something by then
-  setTimeout(() => hud.home.isIdle && !hud.settings.isOpen && hud.home.trivia.show(), 2000);
-
   // the page is on screen before the game's code takes the processor for itself; the code is on its way already (see vite.config.ts)
   void nextFrame().then(() => import('./Game')).then(({ Game }) => {
     const game = new Game(document.getElementById('app')!, hud, settings, audio);

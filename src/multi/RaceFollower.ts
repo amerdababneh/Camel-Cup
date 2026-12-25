@@ -88,6 +88,8 @@ export class RaceFollower {
       r.lateral += (c.lateral - r.lateral) * k;
       r.lateralVel = dt > 0 && !fresh ? (r.lateral - lateral) / dt : 0;
 
+      if (c.boosted && !r.boosted && !fresh) race.onBoost?.(r);
+      r.boosted = c.boosted;
       r.energy += (c.energy - r.energy) * k;
       r.effort = c.effort;
       r.human = c.human;

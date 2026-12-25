@@ -246,6 +246,9 @@ html[lang='ar'] .mp-sub { margin-top: 2px; } /* Tajawal reaches lower than Fredo
 @media (max-height: 480px) and (max-width: 700px) {
   .mp-name svg { display: none; } /* the room goes to the host's name */
 }
+@media (max-height: 480px) and (max-width: 620px) {
+  #lobby-full { display: none; } /* no space for it beside the room's number: it is in Settings too */
+}
 /* a phone upright: the code beside its text, the camels in pairs */
 @media (max-width: 560px) {
   .mp-lobby { display: flex; gap: 8px; }

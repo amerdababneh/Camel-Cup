@@ -1,5 +1,28 @@
-/** Phones and tablets: touch buttons. */
-export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches;
+/** What TVs, and the boxes and sticks that go with them, call themselves in the browser's user agent. */
+const TV_NAMES = /SMART[- ]?TV|HbbTV|NetCast|Web0S|webOS\.?TV|VIDAA|Viera|BRAVIA|(Android|Google|Mi) ?TV|MIBOX|Chromecast|CrKey|; AFT\w/i;
+
+const askedTV = () => new URLSearchParams(location.search).get('tv');
+
+/** The address of the rider's page (`?join=`), or of the home screen: a `?tv=` in this one stays in it. */
+export function pageAt(query = ''): string {
+  const tv = askedTV();
+  const all = [query, tv && `tv=${tv}`].filter(Boolean).join('&');
+  return location.pathname + (all && `?${all}`);
+}
+
+/**
+ * Most likely a TV, used with a remote: it says so, or it runs Android without a touch screen, which phones and tablets
+ * always have. `?tv=1` in the address makes any screen one, and `?tv=0` none.
+ */
+export function isTV(): boolean {
+  const asked = askedTV();
+  if (asked === '1' || asked === '0') return asked === '1';
+  const { userAgent, maxTouchPoints } = navigator;
+  return TV_NAMES.test(userAgent) || (/Android/.test(userAgent) && maxTouchPoints === 0);
+}
+
+/** Phones and tablets: touch buttons. Some TV boxes claim a touch screen too. */
+export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches && !isTV();
 
 /** iPhone or iPad. An iPad calls itself a Mac, but no Mac has a touch screen. */
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);

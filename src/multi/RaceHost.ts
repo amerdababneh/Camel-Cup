@@ -1,6 +1,7 @@
 import { NO_INPUT, type PlayerInput } from '../input/PlayerInput';
 import type { PeerRoom } from '../net/PeerRoom.js';
 import { prepareLinks } from '../net/prepare';
+import { packBoost } from '../race/boost';
 import {
   MAX_GUESTS, NET_PREFIX, PROTOCOL_VERSION, loadingRiders, packCamel, validateGuest,
   type HostMsg, type HostPhase, type RaceMsg, type RacePhase, type ResultRow, type SeatView,
@@ -276,6 +277,7 @@ export class RaceHost {
     const msg: RaceMsg = {
       t: 'race', at: Math.round(performance.now()), phase, phaseT: Math.round(phaseT * 100) / 100, time: Math.round(race.time * 100) / 100, rate,
       camels: race.runners.map(packCamel),
+      boost: packBoost(race.boost),
     };
     for (const { peer } of this.seats.values()) {
       if (!this.room || !peer || peer === OWN_PEER) continue;

@@ -28,14 +28,14 @@ const RING_SIZE = 3.6;
 const SPARKS = 70;
 const KEY = 2.4;
 
-const RING_VERT = /* glsl */ `
+export const RING_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() {
   vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-const RING_FRAG = /* glsl */ `
+export const RING_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uAlpha;
 uniform vec3 uGold;

@@ -203,6 +203,7 @@ kbd {
 .b-sub:empty { display: none; }
 .banner.count .b-main { font-size: clamp(120px, 17vw, 200px); color: var(--gold); }
 .banner.go .b-main { font-size: clamp(100px, 14vw, 170px); color: var(--gold-hi); }
+.banner.boost .b-main { color: #7dff8a; }
 @keyframes banner-in {
   from { opacity: 0; transform: scale(1.4); }
   to { opacity: 1; transform: none; }
@@ -219,10 +220,15 @@ kbd {
   box-shadow: var(--pill-rim);
   font: 800 15px/1.2 var(--font);
   text-shadow: var(--shadow-text);
-  white-space: nowrap;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  text-align: center;
   opacity: 0;
   transition: opacity 0.2s, transform 0.2s;
 }
+.toast[data-kind='now'] { background: linear-gradient(180deg, var(--green-hi), var(--green) 55%, var(--green-lo)); font-size: 20px; }
+@media (max-height: 480px) { .toast { top: 84px; } }
+@media (max-width: 560px) { .toast { top: 142px; } .toast[data-kind='now'] { font-size: 18px; } }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @keyframes fade-in { from { opacity: 0; } }

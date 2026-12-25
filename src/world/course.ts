@@ -10,7 +10,6 @@ import {
   CatmullRomCurve3,
   ConeGeometry,
   CylinderGeometry,
-  DoubleSide,
   ExtrudeGeometry,
   Group,
   InstancedMesh,
@@ -27,7 +26,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COURSE, LEFT_ROAD, RIGHT_ROAD, TRACK } from '../config';
-import { bannerTexture, boardTexture, reliefMap, signTexture, stripeTexture, surfaceMap } from './textures';
+import { bannerTexture, reliefMap, signTexture, stripeTexture, surfaceMap } from './textures';
 import { HALF, ROADS, ROAD_TILE, TILE, type Surfaces } from './surfaces';
 
 export const W = TRACK.width;
@@ -257,37 +256,6 @@ export function startGate(): StartGate {
       arms[1].rotation.z = 1.4 * e;
     },
   };
-}
-
-/** Patterned boards along both rails for the last few hundred metres. */
-export function hoardings(): Object3D[] {
-  const out: Object3D[] = [];
-  const geo = new PlaneGeometry(3.6, 0.9);
-  const mats = [
-    new MeshStandardMaterial({ map: boardTexture('#7a1f1f', '#e9c46a'), roughness: 0.7 }),
-    new MeshStandardMaterial({ map: boardTexture('#0f4d3a', '#f3efe4'), roughness: 0.7 }),
-  ];
-  const back = new MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.8, side: DoubleSide });
-  for (const side of [1, -1]) {
-    const zs: number[] = [];
-    for (let z = -240; z <= 56; z += 4) if (Math.abs(z) > 3) zs.push(z);
-    for (let v = 0; v < 2; v++) {
-      const list = zs.filter((_, i) => i % 2 === v);
-      const im = new InstancedMesh(geo, mats[v], list.length);
-      const bk = new InstancedMesh(geo, back, list.length);
-      tq.setFromAxisAngle(tmp.set(0, 1, 0), side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      list.forEach((z, i) => {
-        tm.compose(tmp.set(side * (W / 2 + 1.25), 0.85, z), tq, ts.set(1, 1, 1));
-        im.setMatrixAt(i, tm);
-        tm.compose(tmp.set(side * (W / 2 + 1.27), 0.85, z), tq, ts);
-        bk.setMatrixAt(i, tm);
-      });
-      im.receiveShadow = true;
-      bk.castShadow = true;
-      out.push(im, bk);
-    }
-  }
-  return out;
 }
 
 /** "Metres to go" boards every 100 m on the left, facing the oncoming field: one picture holds every number, so all the faces are one mesh. */

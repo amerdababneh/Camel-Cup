@@ -459,6 +459,23 @@ export class CamelAudio {
     o.stop(t + 0.4);
   }
 
+  /** The stamina logo taken: four quick rising notes and a shimmer on the last. */
+  pickup() {
+    const ctx = this.live;
+    if (!ctx) return;
+    [523, 659, 784, 1047, 2093].forEach((f, i) => {
+      const last = i > 3;
+      const t = ctx.currentTime + Math.min(i, 3) * 0.075;
+      const o = ctx.createOscillator();
+      o.type = last ? 'sine' : 'triangle';
+      o.frequency.value = f;
+      const decay = i < 3 ? 0.16 : 0.7;
+      o.connect(this.env(t, last ? 0.08 : 0.26, 0.008, decay)).connect(this.sfxBus);
+      o.start(t);
+      o.stop(t + decay + 0.1);
+    });
+  }
+
   beep(high = false) {
     const ctx = this.live;
     if (!ctx) return;

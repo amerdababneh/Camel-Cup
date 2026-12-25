@@ -84,6 +84,8 @@ export interface CamelNow {
   /** Ridden from a phone right now; otherwise the computer rides it. */
   human: boolean;
   finished: boolean;
+  /** Has had its stamina logo. */
+  boosted: boolean;
   place: number;
   finishTime: number;
 }
@@ -105,6 +107,8 @@ export interface RaceMsg {
   rate: number;
   /** By post: No. 1 first. */
   camels: CamelState[];
+  /** The stamina logo of this race (`packBoost`). */
+  boost: number;
 }
 
 export interface ResultRow {
@@ -138,13 +142,13 @@ const round = (v: number, places: number) => Math.round(v * 10 ** places) / 10 *
 
 export const packCamel = (c: CamelNow): CamelState => [
   round(c.dist, 2), round(c.lateral, 2), round(c.speed, 2), round(c.effort, 3), round(c.energy, 3),
-  MODES.indexOf(c.mode) | (c.spent ? 4 : 0) | (c.human ? 8 : 0) | (c.finished ? 16 : 0),
+  MODES.indexOf(c.mode) | (c.spent ? 4 : 0) | (c.human ? 8 : 0) | (c.finished ? 16 : 0) | (c.boosted ? 32 : 0),
   c.place, round(c.finishTime, 2),
 ];
 
 export const unpackCamel = ([dist, lateral, speed, effort, energy, flags, place, finishTime]: CamelState): CamelNow => ({
   dist, lateral, speed, effort, energy,
-  mode: MODES[flags & 3] ?? null, spent: !!(flags & 4), human: !!(flags & 8), finished: !!(flags & 16),
+  mode: MODES[flags & 3] ?? null, spent: !!(flags & 4), human: !!(flags & 8), finished: !!(flags & 16), boosted: !!(flags & 32),
   place, finishTime,
 });
 

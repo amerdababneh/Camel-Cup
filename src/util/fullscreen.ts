@@ -10,9 +10,13 @@ export const canFullscreen = () => !isIOS() && !!(doc.fullscreenEnabled || doc.w
 
 export const isFullscreen = () => !!(doc.fullscreenElement || doc.webkitFullscreenElement);
 
-/** Enter or leave full screen. */
-export function toggleFullscreen() {
+/** Browsers only allow it from a press, and may refuse: then all stays as it is. */
+export function enterFullscreen() {
   const el = doc.documentElement as WebkitElement;
+  if (canFullscreen() && !isFullscreen()) (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {});
+}
+
+export function toggleFullscreen() {
   if (isFullscreen()) (doc.exitFullscreen || doc.webkitExitFullscreen)?.call(doc)?.catch?.(() => {});
-  else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {});
+  else enterFullscreen();
 }

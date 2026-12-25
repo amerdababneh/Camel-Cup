@@ -43,6 +43,18 @@ const AR: Record<string, string> = {
   Sprinting: 'عَدْو',
   'm left': 'م متبقية',
   'Out of stamina! Pace to recover': 'نفد التحمّل! هرول لتستعيده',
+  '+50%': '+٥٠٪',
+  'Stamina boost!': 'دفعة تحمّل!',
+  'Too early to sprint! Pace to win stamina back': 'العَدْو مبكر جدًا! هرول لتستعيد التحمّل',
+  'Pace first, sprint in the green zone': 'هرول أولًا، ثم اعدُ في المنطقة الخضراء',
+  'Sprint now! Your stamina will last': 'اعدُ الآن! تحمّلك يكفي حتى النهاية',
+  'Make your stamina last': 'وزّع التحمّل على السباق',
+  'Pace until the green zone on the course bar': 'هرول حتى المنطقة الخضراء على شريط المسار',
+  'Too early! Ease back to Pace': 'مبكر جدًا! عُد إلى الهرولة',
+  'Sprinting now shrinks your green zone': 'العَدْو الآن يقلّص منطقتك الخضراء',
+  'Green zone: sprint now!': 'المنطقة الخضراء: اعدُ الآن!',
+  'From here your stamina lasts to the finish': 'من هنا يكفي تحمّلك حتى خط النهاية',
+  'Tip: watch your stamina against the distance left, and save your sprint for the finish.': 'نصيحة: راقب التحمّل مع المسافة المتبقية، ووفّر العَدْو للنهاية.',
   LIVE: 'مباشر',
   Start: 'البداية',
   Finish: 'النهاية',
@@ -76,7 +88,6 @@ const AR: Record<string, string> = {
   'Each camel has its own top speed and stamina. Sprint burns stamina, pace wins it back.':
     'لكل هجين سرعته القصوى وتحمّله. العَدْو يستهلك التحمّل، والهرولة تعيده.',
   Cancel: 'إلغاء',
-  'Cancel automatic start': 'إلغاء الانطلاق التلقائي',
   'Start when ready': 'الانطلاق عند الجاهزية',
   'Race!': 'انطلق!',
   stamina: 'تحمّل',
@@ -219,9 +230,8 @@ const AR: Record<string, string> = {
   Running: 'يجري',
   'Two-finger controls': 'التحكم بإصبعين',
   'Waiting for the next race…': 'بانتظار السباق القادم…',
-  // the trivia card (its facts are in trivia.ts)
+  // the fact shown while loading (the facts are in trivia.ts)
   'Did you know…?': 'هل تعلم؟',
-  'Got it': 'حسنًا',
   // multiplayer panels (role, lobby, join room)
   'Select this device role': 'اختر دور هذا الجهاز',
   Host: 'المضيف',
